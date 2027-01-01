@@ -1,0 +1,238 @@
+"""Headless acceptance tests. Either use real HTTPS downloads or pass --fixtures <path>.
+
+Python + playwright, and a locally installed Chromium or its Playwright build.
+The local test server serves this project only on loopback, at the Pages subpath.
+"""
+import argparse
+import contextlib
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import shutil
+from threading import Thread
+from urllib.parse import urlsplit
+from playwright.sync_api import sync_playwright
+
+SITE = Path(__file__).resolve().parents[1]
+PATH = '/word-checker/'
+FILES = ['csw24.txt','nwl2023.txt','nswl2023.txt','wow24.txt']
+
+class Page(SimpleHTTPRequestHandler):
+    def __init__(self,*args,**kwargs):
+        super().__init__(*args,directory=SITE,**kwargs)
+
+    def do_GET(self):
+        if not self.path.startswith(PATH):
+            self.send_error(404)
+            return
+        self.path=self.path[len(PATH)-1:]
+        if self.path.startswith('/.git'):
+            self.send_error(404)
+            return
+        super().do_GET()
+
+    def log_message(self,*args):
+        pass
+
+@contextlib.contextmanager
+def site(settings):
+    if settings.url:
+        yield settings.url
+        return
+    server=ThreadingHTTPServer(('127.0.0.1',0),Page)
+    worker=Thread(target=server.serve_forever,daemon=True)
+    worker.start()
+    try:
+        yield 'http://127.0.0.1:'+str(server.server_port)+PATH
+    finally:
+        server.shutdown()
+        worker.join()
+        server.server_close()
+
+def accept(browser,url,settings,width,height,theme='light',full=False,failures=False):
+    mobile=width<640
+    ctx=browser.new_context(viewport={'width':width,'height':height},color_scheme=theme,
+                           has_touch=mobile,is_mobile=mobile,reduced_motion='reduce')
+    errors=[]
+    network=[]
+    mode=['refuse' if failures else 'success']
+    def fixture(route):
+        name=urlsplit(route.request.url).path.split('/')[-1]
+        assert name in FILES,name
+        if mode[0]=='refuse':
+            return route.abort()
+        if mode[0]=='damage' and 'githubusercontent' in route.request.url:
+            data=(settings.fixtures/name).read_bytes()
+            data=b'x'+data[1:]
+            return route.fulfill(body=data,headers={'access-control-allow-origin':'*'})
+        route.fulfill(path=settings.fixtures/name,content_type='text/plain',headers={'access-control-allow-origin':'*'})
+    if settings.fixtures:
+        ctx.route('https://raw.githubusercontent.com/**',fixture)
+        ctx.route('https://cdn.jsdelivr.net/**',fixture)
+    p=ctx.new_page()
+    p.set_default_timeout(30000)
+    p.on('pageerror',lambda e:errors.append(str(e)))
+    p.on('request',lambda r:network.append(r.url))
+    p.on('console',lambda m: print(m.type,m.text[:135],flush=True) if m.type in ('warning','error') else None)
+    def snap(label):
+        if settings.snapshots:
+            settings.snapshots.mkdir(exist_ok=True,parents=True)
+            p.screenshot(path=settings.snapshots / ('wc-'+str(width)+'-'+label+'.png'),full_page=True)
+        assert p.evaluate('document.documentElement.scrollWidth<=innerWidth+1'),label
+        if p.locator('#dialog').is_visible():
+            assert p.evaluate('document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'),label
+        assert not errors,errors
+    def tap(label):
+        p.get_by_text(label,exact=True).first.click()
+    def query(text, valid=True, enter=True):
+        field=p.locator('#query')
+        field.fill(text)
+        if enter: field.press('Enter')
+        else:p.locator('.primary').click()
+        if valid is None:
+            p.locator('#hint.problem').wait_for()
+            assert p.locator('#answer').is_hidden(),text
+        else:
+            p.locator('#verdict.valid' if valid else '#verdict.invalid').wait_for()
+            assert p.locator('#verdict strong').text_content()==text.strip().upper()
+    def check_word(word,expected):
+        assert expected in p.locator('#verdict').inner_text(),(word,p.locator('#verdict').inner_text())
+    def pick(i):
+        p.locator('#pick').click()
+        p.locator('.choice').nth(i).click()
+    def gloss(text):
+        tap('Meaning')
+        p.locator('.gloss').wait_for()
+        assert text in p.locator('.gloss').inner_text(),(text,p.locator('.gloss').inner_text())
+    try:
+        p.goto(url,timeout=90000)
+        embedded=p.evaluate('!!window.EMBEDDED')
+        if failures:
+            p.locator('#status.failed').wait_for()
+            p.locator('#query').fill('QI')
+            p.locator('.primary').click()
+            p.locator('#verdict.unknown').wait_for()
+            assert 'Not valid' not in p.locator('#verdict').inner_text()
+            snap('failure')
+            mode[0]='damage'
+            tap('Try again')
+            p.locator('#verdict.valid').wait_for()
+            assert any('cdn.jsdelivr.net' in u for u in network)
+            print('PASS no negative when unavailable, checksum protection, fallback',flush=True)
+            return
+        p.locator('#status.ready').wait_for()
+        snap('start')
+        query('  qI ',enter=False)
+        tap('Why this result?')
+        p.get_by_text('NZ short words',exact=False).first.wait_for()
+        assert 'line' in p.locator('#more').inner_text()
+        gloss('vital energy')
+        snap('qi')
+        query('yeet')
+        check_word('yeet','added')
+        snap('yes')
+        tap('Why this result?')
+        p.get_by_text('New words · p.',exact=False).first.wait_for()
+        snap('yeet')
+        query('JANUARY',False)
+        snap('no')
+        query('classlessnesses')
+        snap('long')
+        p.locator('#pick').click()
+        snap('picker')
+        p.locator('#close').click()
+        if not full:
+            print('PASS layout and checks',width,flush=True)
+            return
+        for value in ['','A','a b','a-b','f4','Q?','Azé','ßa','abcdeabcdeabcdef','<>','ＡＡ']:
+            query(value,None)
+        snap('problem')
+        query('NOVEMBER')
+        tap('Compare lists')
+        p.wait_for_function('()=>document.querySelectorAll(".compare .mark.invalid").length===3')
+        snap('compare')
+        pick(1)
+        p.locator('#verdict.invalid').wait_for()
+        check_word('NOVEMBER','NASPA')
+        assert p.locator('.chip').first.get_attribute('aria-label').startswith('NOVEMBER not valid')
+        query('COADYS',False)
+        tap('Why this result?')
+        p.get_by_text('The committee recognised',exact=False).wait_for()
+        query('BUBBA')
+        pick(2)
+        p.locator('#verdict.invalid').wait_for()
+        pick(3)
+        p.locator('#verdict.valid').wait_for()
+        pick(0)
+        p.locator('#verdict.valid').wait_for()
+        check_word('BUBBA','reinstated')
+        query('alf',False)
+        check_word('ALF','removed')
+        query('DOGS')
+        gloss('canine')
+        snap('meaning')
+        p.locator('#clear').click()
+        assert p.locator('#answer').is_hidden()
+        assert p.locator('#query').input_value()==''
+        assert p.evaluate('document.activeElement.id')=='query'
+        p.keyboard.type('cat')
+        p.keyboard.press('Enter')
+        p.locator('#verdict.valid').wait_for()
+        p.locator('#query').fill('z')
+        assert p.locator('#answer').is_hidden()
+        p.locator('.chip').first.click()
+        check_word('CAT','CAT')
+        assert p.locator('#chips button').count()<=6
+        p.locator('#forget').click()
+        assert p.locator('#recent').is_hidden()
+        for name in ('about','sources','status'):
+            p.locator('#'+name).click()
+            if name=='sources':p.get_by_text('View source on GitHub',exact=False).wait_for()
+            snap(name)
+            if name=='status' and not embedded:
+                tap('Save all lists and meanings')
+                p.get_by_text('All downloads saved').wait_for()
+            p.keyboard.press('Escape')
+        pick(1)
+        query('zzzs',False)
+        if not embedded:
+            ctx.set_offline(True)
+            p.reload()
+            p.locator('#status.ready').wait_for()
+            assert p.locator('#list-code').text_content()=='NWL2023'
+            assert p.locator('#recent').is_hidden()
+        query('hello')
+        gloss('greeting')
+        pick(0)
+        query('zzzs')
+        tap('Compare lists')
+        p.wait_for_function('()=>document.querySelectorAll(".compare .mark.invalid").length===3')
+        snap('offline')
+        assert not [u for u in network if any(w in u.lower() for w in ('yeet','january','coadys','dogs','november'))]
+        print('PASS interactions, all lists, citations, glossary, offline, no search traffic',width,flush=True)
+    except Exception:
+        print('ERRORS',errors,'network',network[-9:],p.locator('body').inner_text()[:560],flush=True)
+        if settings.snapshots:
+            p.screenshot(path=settings.snapshots/'wc-error.png',full_page=True)
+        raise
+    finally:
+        ctx.close()
+
+def main():
+    arg=argparse.ArgumentParser()
+    arg.add_argument('--url')
+    arg.add_argument('--fixtures',type=Path)
+    arg.add_argument('--snapshots',type=Path)
+    arg.add_argument('--quick',action='store_true')
+    arg.add_argument('--browser',default=shutil.which('chromium'))
+    args=arg.parse_args()
+    with site(args) as url, sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=args.browser,headless=True,args=['--disable-dev-shm-usage'])
+        accept(browser,url,args,390,844,full=True)
+        if not args.quick:
+            accept(browser,url,args,320,568)
+            accept(browser,url,args,430,932,'dark')
+            accept(browser,url,args,1280,900,full=True)
+            if args.fixtures:accept(browser,url,args,375,667,failures=True)
+        browser.close()
+
+if __name__=='__main__':main()

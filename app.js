@@ -1,0 +1,543 @@
+(function () {
+  'use strict';
+  const library = globalThis.WordLists;
+  const {lists, loaded, saved, locate, get} = library;
+  const $ = id=>document.getElementById(id);
+  const input = $('query'), answer = $('answer'), verdict = $('verdict'), more = $('more');
+  const dialog = $('dialog'), body = $('dialog-body'), hint = $('hint');
+  const prompt = hint.textContent;
+  const storageKey = 'word-checker.list';
+  let list = lists.CSW24, recent = [], checked = '', run = 0, shell = !!globalThis.EMBEDDED;
+  let data, notesRequest, sheet, hadFailure = false;
+  try { list = lists[localStorage.getItem(storageKey)] || list; }
+  catch { /* The app also works without preferences. */ }
+  if (!Object.values(lists).includes(list)) list = lists.CSW24;
+
+  const number = value=>value.toLocaleString('en-US');
+  function el(tag, text, cls) {
+    const item = document.createElement(tag);
+    if (cls) item.className = cls;
+    if (text) item.textContent = text;
+    return item;
+  }
+  function icon(id) {
+    const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+    const use = document.createElementNS(svg.namespaceURI,'use');
+    svg.setAttribute('aria-hidden','true');
+    use.setAttribute('href','#i-' + id);
+    svg.append(use);
+    return svg;
+  }
+  function button(label, action, cls='secondary') {
+    const b = el('button',label,cls);
+    b.type = 'button';
+    b.addEventListener('click',action);
+    return b;
+  }
+  function paragraph(parent, ...parts) {
+    const p = el('p');
+    p.append(...parts);
+    parent.append(p);
+    return p;
+  }
+  function link(label,url) {
+    const a = el('a',label);
+    a.href = url;
+    a.target = '_blank';
+    a.rel = 'noreferrer noopener';
+    return a;
+  }
+  function links(parent, items) {
+    const group = el('div','','links');
+    for (const [text,url] of items) {
+      const a = link(text,url);
+      a.append(icon('link'));
+      group.append(a);
+    }
+    parent.append(group);
+  }
+  function disclosure(title, symbol, draw) {
+    const d = el('details');
+    const summary = el('summary');
+    summary.append(icon(symbol), title, icon('down'));
+    const content = el('div','','detail');
+    d.append(summary,content);
+    d.addEventListener('toggle',()=>{
+      if (!d.open || d.dataset.rendered) return;
+      d.dataset.rendered = 'true';
+      draw(content);
+    });
+    more.append(d);
+  }
+  function notes() {
+    if (!notesRequest) notesRequest = library.readNotes().then(value=>data=value).catch(()=>{
+      notesRequest = null;
+      return null;
+    });
+    return notesRequest;
+  }
+  function syncStatus() {
+    const status = $('status');
+    let label, glyph='save', cls='';
+    if (hadFailure && !loaded.has(list.id)) {
+      label = 'List unavailable · Retry';
+      glyph = 'info'; cls = 'failed';
+    } else if (!loaded.has(list.id)) {
+      label = 'Preparing ' + list.id + '…';
+    } else if (saved.has(list.id) && shell) {
+      label = 'Ready offline';
+      glyph = 'ready'; cls = 'ready';
+    } else {
+      label = 'List ready';
+      glyph = 'check';
+    }
+    status.className = 'subtle ' + cls;
+    status.replaceChildren(icon(glyph),el('span',label));
+  }
+  function drawRecent() {
+    const words = loaded.get(list.id);
+    $('recent').hidden = !recent.length || !words;
+    $('chips').replaceChildren();
+    if (!words) return;
+    for (const word of recent) {
+      const valid = !!locate(words,word);
+      const chip = button('',()=>{
+        input.value = word;
+        check();
+      },'chip ' + (valid ? 'valid' : 'invalid'));
+      const dot = el('span','','dot');
+      dot.append(icon(valid ? 'check' : 'close'));
+      chip.append(dot,word);
+      chip.setAttribute('aria-label',word + (valid?' valid':' not valid') + ' in ' + list.id + ', check again');
+      $('chips').append(chip);
+    }
+  }
+  async function prepare() {
+    const current = list;
+    $('list-name').textContent = list.label;
+    $('list-code').textContent = list.id;
+    $('pick').setAttribute('aria-label','Change word list. ' + list.label + ', ' + list.id);
+    hadFailure = false;
+    syncStatus();
+    drawRecent();
+    try {
+      await get(current);
+      if (current === list) drawRecent();
+    } catch {
+      if (current === list) hadFailure = true;
+    }
+    syncStatus();
+  }
+
+  function setHint(problem='') {
+    hint.hidden = false;
+    hint.textContent = problem || prompt;
+    hint.classList.toggle('problem',!!problem);
+    if (problem) input.setAttribute('aria-invalid','true');
+    else input.removeAttribute('aria-invalid');
+  }
+  function fit() {
+    // A long word stays visible in the verdict even with very large system text.
+    input.style.fontSize = '';
+    const length = input.value.trim().length;
+    if (length > 5 && input.clientWidth > 0) {
+      const max = parseFloat(getComputedStyle(input).fontSize);
+      input.style.fontSize = Math.max(16,Math.min(max,input.clientWidth / (length * .81))) + 'px';
+    }
+  }
+  function edit() {
+    run++;
+    checked = '';
+    $('clear').hidden = !input.value;
+    answer.hidden = true;
+    verdict.replaceChildren();
+    more.replaceChildren();
+    setHint();
+    fit();
+  }
+  function clear() {
+    input.value = '';
+    edit();
+    input.focus();
+  }
+  function change(id) {
+    if (list.id === id) { dialog.close(); return; }
+    list = lists[id];
+    try { localStorage.setItem(storageKey,id); } catch {}
+    dialog.close();
+    const again = !!checked;
+    edit();
+    prepare();
+    if (again) check();
+  }
+
+  function reason(word, current, line, info) {
+    if (current.id === 'CSW24' && info) {
+      if (line && info.returns.includes(word)) return ' was reinstated in Collins 2024 after its removal in 2021.';
+      if (line && info.added[word]) return ' was added to Collins in the 2024 edition.';
+      if (!line && info.deleted.includes(word)) return ' was removed from Collins in the 2024 edition.';
+      if (!line && info.deleted21[word]) return ' left the Collins list in 2021 and is still absent in 2024.';
+    }
+    if (current.id === 'NWL2023' && info) {
+      if (line && info.nwlRestored.includes(line)) return ' was reinstated in the NASPA 2023 list.';
+      if (line && info.nwlAdded.includes(line)) return ' was added to the NASPA 2023 list.';
+      if (!line && info.nwlRemoved[word]) return ' was removed from the NASPA 2023 list.';
+      if (!line && info.nwlOld.includes(word)) return ' left the NASPA list in 2020 and is still absent in 2023.';
+    }
+    return (line ? ' is listed in ' : ' isn’t listed in ') + current.title + '.';
+  }
+  function renderVerdict(word, current, line) {
+    verdict.className = line ? 'valid' : 'invalid';
+    const heading = el('h2');
+    heading.append(icon(line ? 'check' : 'close'),line ? 'Valid' : 'Not valid');
+    const p = el('p');
+    p.append(el('strong',word),reason(word,current,line,data));
+    verdict.replaceChildren(heading,p);
+  }
+  async function check() {
+    const token = ++run;
+    const current = list;
+    const {word,problem} = library.clean(input.value);
+    checked = '';
+    more.replaceChildren();
+    answer.hidden = true;
+    if (problem) {
+      setHint(problem);
+      input.focus();
+      return;
+    }
+    input.value = word;
+    input.blur();
+    checked = word;
+    $('clear').hidden = false;
+    fit();
+    hint.hidden = true;
+    input.removeAttribute('aria-invalid');
+    answer.hidden = false;
+    verdict.className = '';
+    verdict.textContent = 'Checking ' + current.id + '…';
+    let words;
+    try { words = await get(current); }
+    catch {
+      if (token !== run) return;
+      hadFailure = true;
+      syncStatus();
+      verdict.className = 'unknown';
+      verdict.replaceChildren(el('h2','Couldn’t check this word'));
+      paragraph(verdict,'The complete ' + current.id + ' list is unavailable. Connect to the internet and try again.');
+      verdict.append(button('Try again',check));
+      if (current.id === 'CSW24') paragraph(verdict,link('Open the Collins checker','https://scrabble.collinsdictionary.com/check/'));
+      return;
+    }
+    if (token !== run) return;
+    syncStatus();
+    const line = locate(words,word);
+    renderVerdict(word,current,line);
+    if (line) disclosure('Meaning','book',host=>meaning(host,word));
+    disclosure('Why this result?','note',host=>evidence(host,word,current,line));
+    disclosure('Compare lists','copy',host=>compare(host,word,current));
+    recent = [word,...recent.filter(w=>w!==word)].slice(0,6);
+    drawRecent();
+    if (!data) notes().then(info=>{
+      if (info && run === token && reason(word,current,line,info) !== reason(word,current,line,null)) {
+        renderVerdict(word,current,line);
+      }
+    });
+    // A tapped recent word can be well below the fold, especially after a comparison.
+    if ($('pick').getBoundingClientRect().top < 0) $('pick').scrollIntoView({block:'start'});
+  }
+
+  async function evidence(host,word,current,line) {
+    const info = data || await notes();
+    const items = [];
+    const tag = current.id;
+    const raw = tag === 'WOW24' && info ? info.urls.WOW : current.urls[0];
+    paragraph(host,line
+      ? 'The exact spelling is on line ' + number(line) + ' of ' + current.title + '.'
+      : 'No exact match among the ' + number(current.count) + ' entries in ' + current.title + '. Each spelling and inflection needs its own entry.');
+    items.push([line ? 'List · line ' + number(line) : 'Complete list',raw],
+               [tag === 'CSW24' ? 'Collins edition' : 'List authority',current.authority]);
+    if (info) {
+      const urls = info.urls;
+      const pdf = (key, page)=>urls[key] + '#page=' + page;
+      if (tag === 'CSW24') {
+        if (info.returns.includes(word) || info.deleted.includes(word)) {
+          paragraph(host,info.deleted.includes(word)
+            ? 'WESPA lists this spelling among the six removals under its policy on derogatory usage.'
+            : 'WESPA reversed the earlier decision after reviewing how the word is used.');
+          items.push(['WESPA decision · p. 30',pdf('KIT',30)]);
+        } else if (info.deleted21[word]) {
+          items.push(['Collins 2019 · line ' + number(info.deleted21[word]),urls.C19],['2021 list',urls.C21]);
+        }
+        if (info.added[word]) {
+          const page = info.added[word];
+          items.push(['New words · p. ' + page,pdf('NEW',page)]);
+        }
+        if (info.pos[word]) {
+          paragraph(host,'The spelling was already accepted. The 2024 update added another grammatical use.');
+          items.push(['WESPA · p. ' + info.pos[word],pdf('KIT',info.pos[word])]);
+        }
+        if (line && word.length <= 4) {
+          const ranges = info.short[word.length][word[0]];
+          const page = ranges.filter(([first])=>first<=word).pop()[1];
+          items.push(['NZ short words · p. ' + page,pdf('NZS',page)]);
+        }
+        items.push(['Collins word checker',urls.CHECK]);
+        links(host,items);
+        host.append(el('p','For the same list on the Collins website, turn off its “Family friendly” filter.','fine'));
+        return;
+      }
+      if (tag === 'NWL2023') {
+        if (!line && info.nwlRemoved[word]) paragraph(host,info.nwlRemoved[word]);
+        if (info.nwlRestored.includes(line) || info.nwlOld.includes(word)) items.push(['2020 report',pdf('R20',4)]);
+        items.push(['2023 report',urls.R23]);
+      }
+      if (tag === 'NSWL2023') {
+        paragraph(host,'NASPA omits some entries from its school list. It is a separate North American edition.');
+      }
+    }
+    links(host,items);
+  }
+  function wtLinks(article) {
+    const title = encodeURIComponent(article.replaceAll(' ','_'));
+    return [
+      ['Wiktionary · ' + article, 'https://en.wiktionary.org/wiki/' + title + '#English'],
+      ['Contributors', 'https://en.wiktionary.org/w/index.php?title=' + title + '&action=history']
+    ];
+  }
+  function credit(host,record,info) {
+    const items = [], urls = info.urls;
+    const ids = new Set([record[2],record[6]].filter(Boolean).join('|').split('|'));
+    let wiki = false, wordnet = false;
+    const labels = {KIT:'WESPA', NEW:'New words', IR2:'Irish Scrabble', FLY:'Merriam-Webster', BEE:'Merriam-Webster',
+      DIRT:'Merriam-Webster', NEO:'Merriam-Webster', MASC:'Collins', BUB:'Wiktionary', PIRO:'Wiktionary'};
+    for (const ref of ids) {
+      if (ref.startsWith('WT:')) {
+        const article = ref.match(/^WT:(.+?):\d+:/)?.[1];
+        if (article) items.push(...wtLinks(article));
+        wiki = true;
+      } else if (ref.startsWith('WN:')) {
+        items.push(['WordNet 3.1 · ' + ref.slice(3).replace(':',' '),urls.WNLIC]);
+        wordnet = true;
+      } else {
+        const [code,n] = ref.split(':');
+        if (code === 'BUB' || code === 'PIRO') {
+          items.push(...wtLinks(code === 'BUB' ? 'bubba' : 'piroshok'));
+          wiki = true;
+          continue;
+        }
+        if (!urls[code]) continue;
+        const pdf = ['KIT','NEW','IR2'].includes(code);
+        const source = labels[code] || info.titles[code].split(' • ').pop() + ' archive';
+        const title = source + (n ? (pdf ? ' · p. ' : ' · line ') + number(Number(n)) : '');
+        items.push([title,urls[code] + (pdf && n ? '#page=' + n : '')]);
+      }
+    }
+    if (wiki || !wordnet) items.push(['CC BY-SA 4.0',urls.CC]);
+    if (wordnet) host.append(el('p','Includes material from WordNet 3.1 © 2011 Princeton University.','fine'));
+    links(host,items.filter((el,i,a)=>a.findIndex(v=>v[1]===el[1])===i));
+  }
+  function noGloss(host,word,failed) {
+    host.replaceChildren();
+    paragraph(host,failed ? 'The glossary is unavailable. Your word check is complete.' : 'This spelling has no short definition here yet.');
+    if (failed) host.append(button('Try again',()=>meaning(host,word)));
+    const [label,href] = wtLinks(word.toLowerCase())[0];
+    links(host,[[label,href]]);
+  }
+  async function meaning(host,word) {
+    host.replaceChildren(el('p','Looking up the meaning…','fine'));
+    const info = data || await notes();
+    if (!info) return noGloss(host,word,true);
+    if (!info.quick[word] && !loaded.has('glossary')) {
+      host.replaceChildren(el('p','Opening the glossary (' + (info.glossary.bytes/1e6).toFixed(1) + ' MB)…','fine'));
+    }
+    let record;
+    try { record = await library.sense(word,info); }
+    catch { return noGloss(host,word,true); }
+    if (!record) return noGloss(host,word,false);
+    const [pos,gloss,,tags,head,kind] = record;
+    host.replaceChildren();
+    const grammar = [pos,tags].filter(Boolean).join(' · ');
+    paragraph(host,grammar).className = 'grammar';
+    if (head && kind) {
+      const cap = kind[0].toUpperCase() + kind.slice(1);
+      paragraph(host,cap + ' of ',el('strong',head),'.');
+    }
+    paragraph(host,gloss).className = 'gloss';
+    credit(host,record,info);
+  }
+  async function compare(host,word,current) {
+    const rows = Object.values(lists).map(item=>{
+      const row = el('div','','compare');
+      const name = el('span',item.label);
+      name.append(el('small',item.id + (item===current?' · selected':'')));
+      const mark = el('span','Checking…','mark');
+      row.append(name,mark);
+      host.append(row);
+      return {item,mark};
+    });
+    async function update({item,mark}) {
+      try {
+        const valid = !!locate(await get(item),word);
+        mark.className = 'mark ' + (valid?'valid':'invalid');
+        mark.replaceChildren(icon(valid?'check':'close'),valid?'Valid':'Not valid');
+      } catch {
+        mark.replaceChildren(button('Retry',()=>update({item,mark})));
+      }
+    }
+    paragraph(host,'Use the list you agreed on before play. Tap the list above the word to switch.').className='fine';
+    await Promise.all(rows.map(update));
+  }
+
+  function show(title,key) {
+    sheet = key;
+    $('dialog-title').textContent = title;
+    body.replaceChildren();
+    if (!dialog.open) dialog.showModal();
+    dialog.scrollTop = 0;
+    $('close').focus({preventScroll:true});
+  }
+  function choices() {
+    show('Choose a word list','choose');
+    paragraph(body,'Agree on one list for the game. Changing it will recheck the word on screen.');
+    for (const item of Object.values(lists)) {
+      const b = button('',()=>change(item.id),'choice');
+      b.setAttribute('aria-pressed',String(item === list));
+      const desc = el('span','','description');
+      desc.append(el('strong',item.label),el('small',item.note),el('small',item.id + ' · ' + number(item.count) + ' words'));
+      b.append(desc);
+      if (item === list) b.append(icon('check'));
+      body.append(b);
+    }
+    paragraph(body,'The full lists can contain adult language. School English limits the word list. Definitions come from a separate glossary and are shown only on request.').className='fine';
+  }
+  function about() {
+    show('About Word Check','about');
+    paragraph(body,'Enter one word exactly as it appears on the board. Tap Check or press Enter. Tap the word again to replace it, or use × to clear it.');
+    body.append(el('h3','Which list should we use?'));
+    paragraph(body,'For a family game with international English words, start with Collins. For US and Canadian play, you might prefer NASPA or its school list. Pick the list together before the first turn.');
+    body.append(button('Choose a word list',choices));
+    body.append(el('h3','What makes a word valid?'));
+    paragraph(body,'The spelling must appear in the chosen edition. Every plural, past tense and variant needs an entry. A name may also have an ordinary word sense. Validity here concerns the spelling alone.');
+    paragraph(body,'Full lists include some adult words. Meanings are optional and come from separate, unfiltered sources.');
+    body.append(el('h3','Privacy and offline play'));
+    paragraph(body,globalThis.EMBEDDED
+      ? 'All checking happens on this device with the included lists. Recent checks disappear when you close the page.'
+      : 'Checking happens on this device. The browser downloads whole lists from GitHub or jsDelivr and the glossary from this site. Typed words stay in this tab. Opening an external dictionary link can send that word to its website.');
+    paragraph(body,'Only the list preference and downloaded resources are saved. Recent checks disappear on reload.');
+    body.append(button('Offline options',offline),button('Sources and credits',sources));
+    paragraph(body,'An independent reference for home games. Scrabble is a trademark of its respective owners. This site has no affiliation with the publishers or associations.').className='fine';
+  }
+  async function sources() {
+    show('Sources and credits','sources');
+    paragraph(body,'Each result cites an exact line in a dated list or a search of the complete list. We check the file size, checksum, entry count and alphabetical order on your device.');
+    const info = data || await notes();
+    if (sheet !== 'sources') return;
+    if (!info) {
+      for (const item of Object.values(lists)) paragraph(body,link(item.title,item.authority));
+      return;
+    }
+    const urls = info.urls;
+    body.append(el('h3','International English'));
+    paragraph(body,link('Collins 2024',urls.BOOK),' succeeded older SOWPODS files. The ',link('WESPA update',urls.KIT + '#page=30'),' explains six removals and two reinstatements. Its ',link('supplement',urls.NEW),' lists the 1,814 new spellings and both returns.');
+    paragraph(body,'For a second opinion, turn off “Family friendly” in the ',link('Collins checker',urls.CHECK),'.');
+    body.append(el('h3','North American English'));
+    paragraph(body,link('NASPA 2023',urls.NAS23),' and the ',link('school edition',urls.SCH),' have different membership. See the ',link('NASPA change report',urls.R23),'. ',link('WGPO',urls.WGO),' publishes ',link('its own complete list',urls.WOW),'.');
+    body.append(el('h3','How we checked the data'));
+    paragraph(body,'These ',link('archived transcriptions','https://github.com/kamilmielnik/scrabble-dictionaries/tree/' + library.revision + '/english'),' match the 2–15 letter entries in the corresponding Woogles word graphs for ',link('Collins',urls.G24),', ',link('NASPA',urls.GN23),' and ',link('NASPA School',urls.GNS),'. WOW24 matches WGPO’s file line by line after case conversion.');
+    paragraph(body,'Multiple copies can share the same source. Checks use the named editions. Old SOWPODS files never override them.');
+    body.append(el('h3','Meanings'));
+    paragraph(body,'One study meaning is selected when available. Some selections and links to base words are automatic and can be wrong. The list alone decides playability.');
+    paragraph(body,'Definitions are selected, shortened or adapted from ',link('English Wiktionary contributors',urls.WLIC),' via ',link('Kaikki',urls.KAI),' and ',link('Wiktextract',urls.WXT),', or written using the references shown with each meaning. Wiktionary text, adaptations and original definitions are available under ',link('CC BY-SA 4.0',urls.CC),'.');
+    paragraph(body,'Some entries use adapted glosses from WordNet 3.1 © 2011 Princeton University. ',link('WordNet licence',globalThis.EMBEDDED ? urls.WNLIC : './assets/WordNet-3.1.txt'),'. Other word lists and publications retain their own rights.');
+    paragraph(body,'The site uses ',link('DM Sans',globalThis.EMBEDDED ? 'https://fonts.google.com/specimen/DM+Sans' : './assets/OFL-dm-sans.txt'),' and ',link('Fraunces',globalThis.EMBEDDED ? 'https://fonts.google.com/specimen/Fraunces' : './assets/OFL-fraunces.txt'),' under the SIL Open Font License. ',link('View source on GitHub','https://github.com/DRMacIver/word-checker'),'.').className='fine';
+  }
+  function offline() {
+    show('Offline play','offline');
+    if (globalThis.EMBEDDED) {
+      paragraph(body,'All four word lists and the glossary are included in this file. You can check words and read definitions without a connection. Links to outside sources need internet access.');
+      return;
+    }
+    paragraph(body,'The first visit needs internet access. Once you see “Ready offline”, you can reopen this page in this browser and check words using the saved list. Clearing site data or running low on space can remove saved files.');
+    const status = el('div','','progress');
+    status.setAttribute('aria-live','polite');
+    function paint() {
+      const summary = [];
+      for (const current of Object.values(lists)) if (saved.has(current.id)) summary.push(current.id);
+      if (saved.has('glossary')) summary.push('full glossary');
+      status.textContent = summary.length ? 'Saved on this device · ' + summary.join(', ') : 'No saved lists detected in this tab yet.';
+      if (!shell) status.append(el('p','Offline setup has not finished. Check that your browser permits site storage.','fine'));
+    }
+    paint();
+    body.append(status);
+    const save = button('Save all lists and meanings',async()=>{
+      save.disabled = true;
+      save.textContent = 'Saving…';
+      try {
+        const info = data || await notes();
+        if (!info) throw new Error('Missing notes');
+        await Promise.all([...Object.values(lists).map(get),library.glossary(info.glossary)]);
+        if (!Object.values(lists).every(item=>saved.has(item.id)) || !saved.has('glossary')) throw new Error('Storage unavailable');
+        save.textContent = 'All downloads saved';
+      } catch {
+        save.textContent = 'Some files unavailable · Retry';
+        save.disabled = false;
+      }
+      paint();
+      syncStatus();
+    });
+    body.append(save);
+    paragraph(body,'About 20 MB in total. You can also add this page to your home screen from the browser menu. Open it once from that icon while connected.').className='fine';
+  }
+  $('lookup').addEventListener('submit',e=>{ e.preventDefault(); check(); });
+  input.addEventListener('input',edit);
+  input.addEventListener('focus',()=>{ if (checked) input.select(); });
+  input.addEventListener('keydown',e=>{
+    if (e.key === 'Escape') { e.preventDefault(); clear(); }
+  });
+  $('clear').addEventListener('click',clear);
+  $('pick').addEventListener('click',choices);
+  $('about').addEventListener('click',about);
+  $('sources').addEventListener('click',sources);
+  $('forget').addEventListener('click',()=>{ recent=[]; drawRecent(); });
+  $('status').addEventListener('click',()=>{
+    if (!hadFailure || loaded.has(list.id)) return offline();
+    prepare();
+    if (checked) check();
+  });
+  $('close').addEventListener('click',()=>dialog.close());
+  dialog.addEventListener('close',()=>{sheet='';});
+  dialog.addEventListener('click',e=>{
+    if (e.target !== dialog) return;
+    const r = dialog.getBoundingClientRect();
+    if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dialog.close();
+  });
+  document.addEventListener('keydown',e=>{
+    if (dialog.open || e.target===input || e.metaKey || e.ctrlKey || e.altKey || e.isComposing) return;
+    if (e.key === '/' || /^[a-zA-Z]$/.test(e.key)) {
+      e.preventDefault();
+      input.focus();
+      if (e.key !== '/') {
+        if (checked) input.value='';
+        input.value += e.key;
+        edit();
+      }
+    }
+  });
+  window.addEventListener('resize',fit);
+  window.addEventListener('online',()=>{
+    if (hadFailure) {
+      prepare();
+      if (checked) check();
+    }
+    if (!data) notes();
+  });
+  if (!globalThis.EMBEDDED && 'serviceWorker' in navigator) {
+    navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
+      .then(()=>navigator.serviceWorker.ready)
+      .then(()=>{ shell=true; syncStatus(); }).catch(()=>{});
+  }
+  prepare();
+  notes();
+  if (matchMedia('(pointer:fine) and (min-width:700px)').matches) input.focus({preventScroll:true});
+})();
