@@ -198,6 +198,9 @@
     const p = el('p');
     p.append(el('strong',word),reason(word,current,line,data));
     verdict.replaceChildren(heading,p);
+    if (line && library.blanksFor(word).length > 2) {
+      paragraph(verdict,'It would need three blanks. A standard English set has only two.').className='tile-note';
+    }
   }
   async function check() {
     const token = ++run;
@@ -292,6 +295,22 @@
       : 'No exact match among the ' + number(current.count) + ' entries in ' + current.title + '. Each spelling and inflection needs its own entry.');
     items.push([line ? 'List · line ' + number(line) : 'Complete list',raw],
                [tag === 'CSW24' ? 'Collins edition' : 'List authority',current.authority]);
+    const blanks = line && library.blanksFor(word);
+    if (blanks?.length) {
+      const letter = blanks[0];
+      if (blanks.every(ch=>ch === letter)) {
+        const needed = [...word].filter(ch=>ch === letter).length;
+        const available = needed - blanks.length;
+        const advice = blanks.length > 2 ? 'Even with both blanks, you’re one ' + letter + ' short.'
+          : blanks.length === 2 ? 'Use both blanks for ' + letter + '.' : 'Use one blank for ' + letter + '.';
+        paragraph(host,word + ' needs ' + needed + ' ' + letter + ' tiles. A standard English set has ' +
+          available + '. ' + advice);
+      } else {
+        paragraph(host,'With a standard English set, use one blank for ' + blanks[0] +
+          ' and the other for ' + blanks[1] + '.');
+      }
+      items.push(['Hasbro tile counts · p. 2',library.tileSource]);
+    }
     if (info) {
       const urls = info.urls;
       const pdf = (key, page)=>urls[key] + '#page=' + page;

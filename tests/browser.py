@@ -183,6 +183,7 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         query('JANUARY',False)
         snap('no')
         query('classlessnesses')
+        assert 'three blanks' in p.locator('#verdict .tile-note').inner_text()
         snap('long')
         p.locator('#pick').click()
         snap('picker')
@@ -190,6 +191,22 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         if not full:
             print('PASS layout and checks',width,flush=True)
             return
+        query('PIZZAZZ')
+        tap('Why this result?')
+        p.get_by_text('PIZZAZZ needs 4 Z tiles. A standard English set has 1.',exact=False).wait_for()
+        p.get_by_text('Even with both blanks, you’re one Z short.',exact=False).wait_for()
+        p.get_by_text('Hasbro tile counts · p. 2',exact=True).wait_for()
+        snap('tiles')
+        query('PIZZA')
+        assert p.locator('.tile-note').count()==0
+        tap('Why this result?')
+        p.get_by_text('one blank for Z',exact=False).wait_for()
+        query('ZZZ')
+        tap('Why this result?')
+        p.get_by_text('Use both blanks for Z.',exact=False).wait_for()
+        query('BACKCHECK')
+        tap('Why this result?')
+        p.get_by_text('one blank for C and the other for K',exact=False).wait_for()
         for value in ['','A','a b','a-b','f4','Q?','Azé','ßa','abcdeabcdeabcdef','<>','ＡＡ']:
             query(value,None)
         snap('problem')

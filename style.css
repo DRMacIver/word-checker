@@ -68,6 +68,7 @@ input::placeholder{font-size:1.26rem;letter-spacing:-.025em;font-weight:470;colo
 #verdict.unknown h2{font-size:1.45rem}
 #verdict p{margin-top:.5rem;font-size:1.045rem}
 #verdict p strong{overflow-wrap:anywhere;letter-spacing:.015em}
+#verdict .tile-note{border-top:1px solid color-mix(in srgb,currentColor 24%,transparent);padding-top:.6rem;font-size:.94rem}
 #verdict a{color:inherit}
 #verdict button,.secondary{padding-inline:1rem;background:var(--card);color:var(--green);border:1px solid var(--line);margin-top:.7rem}
 details{border-bottom:1px solid var(--line)}

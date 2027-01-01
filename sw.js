@@ -1,7 +1,13 @@
 'use strict';
 // Bump on every shell or notes change. Existing pages keep their matching version.
-// The app independently verifies and saves the lists, notes and glossary.
-const shell = 'word-checker-shell-2';
+// Share the app's pins and verifier. No dictionary is downloaded by the worker.
+importScripts('./lexicons.js');
+const shell = 'word-checker-shell-3';
+const oldNotes = ['faa284b99a12cff5fe58ed1fef1b6442d07b4e8f5f1d09366eda603ccd6606f7'];
+const oldPacks = [
+  '304cce4616b502ececb7f8180ba8389269d65c0b417a2d27957d5baae69f7165',
+  '4f149b9503edb2fa8920daa2260d89115eb2ff91fc04d8f71562a3f6a9be476f'
+];
 const files = [
   './', './index.html', './style.css', './manifest.webmanifest', './app.js', './lexicons.js',
   './assets/icon.svg', './assets/icon-192.png', './assets/icon-512.png',
@@ -23,14 +29,38 @@ self.addEventListener('message',event=>{
     } catch { event.ports[0].postMessage(false); }
   })());
 });
+async function migrateSavedData() {
+  // During a rolling release the old app must keep working, even if the
+  // transfer stops partway through. Only fetch the large pack for readers
+  // who previously saved it. Rejecting installation preserves the old worker.
+  const data = await caches.open(WordLists.cacheName);
+  const saved = new Set((await data.keys()).map(r=>r.url));
+  const has = sha => saved.has(new URL('./_saved/' + sha, base).href);
+  const full = oldPacks.some(has);
+  if (!full && !oldNotes.some(has)) return;
+  const notes = await WordLists.readNotes();
+  if (!WordLists.saved.has('notes')) throw Error('Could not save updated notes');
+  if (full) {
+    await WordLists.glossary(notes.glossary);
+    if (!WordLists.saved.has('glossary')) throw Error('Could not save updated meanings');
+  }
+}
 self.addEventListener('install',event=>{
-  event.waitUntil(caches.open(shell).then(cache=>
-    cache.addAll(files.map(path=>new Request(new URL(path,base), {cache:'reload'})))));
+  event.waitUntil((async()=>{
+    const cache = await caches.open(shell);
+    await cache.addAll(files.map(path=>new Request(new URL(path,base), {cache:'reload'})));
+    if (self.registration.active) await migrateSavedData();
+  })());
 });
 self.addEventListener('activate',event=>{
   event.waitUntil((async()=>{
     for (const name of await caches.keys()) {
       if (name.startsWith('word-checker-shell-') && name !== shell) await caches.delete(name);
+    }
+    // No older tab is using the previous edition once this worker activates.
+    const data = await caches.open(WordLists.cacheName);
+    for (const sha of [...oldNotes,...oldPacks]) {
+      await data.delete(new URL('./_saved/' + sha, base));
     }
     await self.clients.claim();
   })());

@@ -42,7 +42,7 @@
     list.urls = hosts.map(host => host + list.file);
   }
   const cacheName = 'word-checker-data-v1';
-  const notesMeta = {id:'notes', bytes:1306347, sha:'faa284b99a12cff5fe58ed1fef1b6442d07b4e8f5f1d09366eda603ccd6606f7'};
+  const notesMeta = {id:'notes', bytes:1308027, sha:'a73d97189a6941e1aebe12610c715e988784a173e0faed40ceba32083b14f827'};
   notesMeta.urls = ['./data/notes.json?v=' + notesMeta.sha];
   const loaded = new Map();
   const saved = new Set();
@@ -73,6 +73,19 @@
     const word = spelling.toLowerCase();
     const position = lowerBound(words,word);
     return words[position] === word ? position + 1 : 0;
+  }
+
+  // Hasbro English tile table, section 13. This only explains a spelling.
+  // Never use a physical tile constraint to change a dictionary result.
+  const tileSource = 'https://www.hasbro.com/common/instruct/Scrabble.pdf#page=2';
+  const supply = [9,2,2,4,12,2,3,2,9,1,1,4,2,6,8,2,1,6,4,6,4,2,2,1,2,1];
+  function blanksFor(word) {
+    const remaining = supply.slice();
+    const shortage = [];
+    for (const letter of word.toUpperCase()) {
+      if (--remaining[letter.charCodeAt(0)-65] < 0) shortage.push(letter);
+    }
+    return shortage;
   }
 
   // Walk the sorted differences backwards from CSW24. At each step, rank is
@@ -135,12 +148,6 @@
   async function save(storage,meta,bytes) {
     await storage.put(cacheKey(meta),new Response(bytes));
     saved.add(meta.id);
-    if (meta.id === 'glossary') {
-      // Drop previous glossary downloads only after their verified replacement is on disk.
-      for (const sha of ['304cce4616b502ececb7f8180ba8389269d65c0b417a2d27957d5baae69f7165']) {
-        if (sha !== meta.sha) await storage.delete(cacheKey({sha}));
-      }
-    }
   }
   async function readSaved(storage, meta) {
     const cached = await storage.match(cacheKey(meta));
@@ -238,5 +245,5 @@
     return get(notesMeta).then(data=>JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(data)));
   }
 
-  root.WordLists = {lists, clean, locate, history, verify, parse, get, loaded, saved, inspectSaved, saveAll, glossary, sense, readNotes, revision, cacheName, notesMeta};
+  root.WordLists = {lists, clean, locate, history, verify, parse, get, loaded, saved, inspectSaved, saveAll, glossary, sense, readNotes, revision, cacheName, notesMeta, tileSource, blanksFor};
 })(globalThis);

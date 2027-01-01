@@ -4,6 +4,8 @@
 
 Use **Why this result?** for the exact file and line, the edition and any available change notes. **Compare lists** looks up the same spelling in all four. Tap any other result there to switch lists. In International English, open **Earlier word lists** under **Why this result?** to compare the spelling across six editions. A valid result only concerns the word itself. The app leaves placement, scoring and house rules to the players.
 
+The [English tile table in section 13](https://www.hasbro.com/common/instruct/Scrabble.pdf#page=2) explains why some valid words require blanks. For example, PIZZA needs a blank for its second Z. PIZZAZZ would need three blanks, more than the two in one standard set. This affects 24 spellings across the four lists. Open **Why this result?** to see which letters run short.
+
 ## Choosing a list
 
 | Setting | Edition | Words | Authority |
@@ -41,11 +43,12 @@ WordNet 3.1 copyright 2011 Princeton University. All rights reserved. Some gloss
 
 ## Development
 
-Static HTML, CSS and JavaScript. No build step. Serve this folder from HTTPS or localhost, for instance with `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves the root of the `gh-pages` branch. Releases update `main` and `gh-pages` together. Update the service worker’s shell version for each release. An existing tab may keep the old version until all tabs on that page close.
+Static HTML, CSS and JavaScript. No build step. Serve this folder from HTTPS or localhost, for instance with `python3 -m http.server 8080 --bind 127.0.0.1`. GitHub Pages serves the root of the `gh-pages` branch. Releases update `main` and `gh-pages` together. Update the service worker’s shell version for each release. When the glossary changes, add the previous hashes to `oldNotes` and `oldPacks` in `sw.js` so existing offline downloads can be upgraded. An existing tab may keep the old version until all tabs on that page close.
 
 The byte count and SHA-256 for `data/notes.json` are pinned in `notesMeta` in `lexicons.js`. These notes include the glossary size and SHA-256. Update those values if the files change. A broken or unavailable glossary cannot prevent a word check. Selecting **Save all lists and meanings** saves and verifies the complete set for offline use.
 
 - Run `node tests/data.mjs` with Node 22 or later for exhaustive lookup, integrity, cross-list and glossary checks. An optional directory argument supplies local copies of the four pinned files.
 - Run `node tests/history.mjs` to verify the six-file history comparison against each source file. An optional directory may contain `sowpods.txt`, `csw12.txt`, `csw15.txt`, `csw19.txt`, `csw22.txt` and `csw24.txt`.
 - Install Python Playwright and Chromium, then run `python3 tests/browser.py` to exercise the app under the project subpath. Add `--fixtures DIRECTORY` to test offline recovery and deliberate corruption using local copies. Add `--url https://drmaciver.github.io/word-checker/ --quick` to check the deployed site.
+- Run `python3 tests/upgrade.py` with the same browser setup and a full clone to check that a phone can reopen the app offline across a release, even after a failed update. This also accepts `--fixtures DIRECTORY`.
 - `data/notes.json` holds references, change metadata, short meanings and offsets. `data/glossary.pack` contains independent gzip-compressed JSON blocks indexed by first letter. The client fetches the whole pack and decodes one block at a time. Each entry records part of speech, meaning, references, optional labels, base, relationship and form evidence, omitting empty trailing fields. Wiktionary pointers include article, extract line and sense ID. WordNet pointers identify part of speech and offset. Other references use the source key and optional page or line number in the notes file.

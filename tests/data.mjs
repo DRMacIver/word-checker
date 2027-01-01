@@ -33,6 +33,13 @@ for (const list of Object.values(lists)) {
   console.log(list.id,'checked every line',rows.length);
 }
 assert.equal(current.size,284721);
+assert.deepEqual(WordLists.blanksFor('PIZZAZZ'),['Z','Z','Z']);
+assert.deepEqual(WordLists.blanksFor('qi'),[]);
+assert.deepEqual(WordLists.blanksFor('PIZZA'),['Z']);
+assert.deepEqual(WordLists.blanksFor('ZZZ'),['Z','Z']);
+const shortages=[0,0,0,0];
+for (const w of current) shortages[WordLists.blanksFor(w).length]++;
+assert.deepEqual(shortages,[279605,4847,245,24]);
 for (const w of sets.NSWL2023) assert.ok(locate(sets.NWL2023,w));
 assert.equal(sets.NWL2023.length - sets.NSWL2023.length,854);
 assert.equal(locate(sets.CSW24,'ZZZS'),280887);
