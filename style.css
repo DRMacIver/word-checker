@@ -34,7 +34,13 @@ a{color:var(--link);font-weight:650;text-decoration:underline;text-decoration-th
 .bar{display:flex;justify-content:space-between;align-items:center;min-height:5.7rem;border-bottom:1px solid var(--line);padding-top:env(safe-area-inset-top)}
 .brand{display:flex;align-items:center;gap:10px;font:680 1.58rem/1 var(--serif);color:var(--dark);letter-spacing:-.055em}
 .subtle{font-size:.91rem;padding-inline:8px;color:var(--muted)}
-.bar .subtle{margin-right:-8px;color:var(--green)}
+.actions{display:flex;align-items:center;gap:10px;margin-right:-8px}
+.bar .subtle{color:var(--green);min-width:44px}
+#install{padding-inline:12px;position:relative;isolation:isolate}
+#install::before{content:"";position:absolute;inset:4px 0;border:1px solid var(--line);background:var(--card);border-radius:12px;z-index:-1}
+#install:hover::before{border-color:currentColor}
+#install svg{height:1.35em;width:1.35em}
+@media(display-mode:standalone),(display-mode:fullscreen),(display-mode:minimal-ui){#install{display:none}}
 main{max-width:36rem;margin:clamp(2.2rem,10svh,7.4rem) auto 0}
 .intro{display:flex;align-items:center;gap:8px;justify-content:space-between;margin:0 5px 1.7rem}
 h1{font:580 clamp(2.45rem,8.8vw,3.62rem)/1.06 var(--serif);letter-spacing:-.058em;color:var(--dark)}
@@ -135,6 +141,29 @@ html:has(dialog[open]){overflow:hidden}
 .choice[aria-pressed="true"] svg{width:1.4rem;stroke-width:2.8}
 #dialog-body .secondary{background:var(--tint)}
 .progress{margin-top:1rem;font-size:.95rem;font-weight:600}
+.setup{display:flex;align-items:center;gap:14px}
+.setup img{flex:none;width:56px;height:56px;border-radius:14px}
+.setup strong{display:block;font:650 1.25rem/1.35 var(--serif);letter-spacing:-.03em;color:var(--dark)}
+.setup span{display:block;color:var(--muted);font-size:.94rem}
+.setup.qr{gap:1.3rem;margin-bottom:.9rem}
+.setup.qr img{height:164px;width:164px;border:1px solid var(--line);box-sizing:content-box}
+.setup.qr strong{margin-bottom:.4rem}
+#dialog-body .native-install{font-size:1.02rem;min-height:48px;width:100%;margin:1rem 0}
+.install-steps{border-top:1px solid var(--line);margin-top:1.2rem}
+.install-steps details{border-radius:0}
+.install-steps summary{font-weight:730;color:var(--green)}
+.install-steps ol{list-style:none;margin:0;padding:0 0 1.1rem;counter-reset:step}
+.install-steps li{counter-increment:step;display:grid;grid-template-columns:1.7rem 1fr;gap:.6rem;align-items:baseline}
+.install-steps li+li{margin-top:.84rem}
+.install-steps li::before{content:counter(step);background:var(--tint);color:var(--green);font-weight:750;line-height:1.7rem;font-size:.9rem;border-radius:50%;text-align:center}
+.install-steps li svg{color:var(--green);vertical-align:text-bottom}
+.install-steps small{display:block;margin-top:.3rem;color:var(--muted);font-size:.9rem}
+#dialog-body .copy-link{gap:.5rem;margin-top:.8rem;font-size:.91rem}
+#dialog-body .link-text{user-select:all;-webkit-user-select:all;color:var(--green);margin-top:.55rem;overflow-wrap:anywhere}
+@media(max-width:420px){.actions{gap:2px}.bar:has(#install:not([hidden])) #about span{display:none}#about svg{width:1.36rem;height:1.36rem}}
+@media(max-width:360px){.bar .brand{font-size:1.22rem;gap:7px}#install{padding-inline:9px;gap:.25rem}.actions{margin-right:-6px}}
+@media(max-width:320px){.bar{flex-wrap:wrap}.actions{margin-left:auto}}
+@media(max-width:485px){.setup.qr{flex-direction:column;text-align:center;gap:.65rem}.setup.qr .copy-link{margin-inline:auto}}
 @media(hover:hover){
   .subtle:hover,.x:hover,summary:hover,.secondary:hover,#dialog-body button.choice:hover,.compare:enabled:hover{background:var(--tint);color:var(--green)}
   .primary:hover{box-shadow:inset 0 -3px rgba(128,75,1,.18),0 3px 10px var(--shade);filter:saturate(1.15)}

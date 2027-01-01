@@ -6,6 +6,15 @@ Use **Why this result?** for the exact file and line, the edition and any availa
 
 The [English tile table in section 13](https://www.hasbro.com/common/instruct/Scrabble.pdf#page=2) explains why some valid words require blanks. For example, PIZZA needs a blank for its second Z. PIZZAZZ would need three blanks, more than the two in one standard set. This affects 24 spellings across the four lists. Open **Why this result?** to see which letters run short.
 
+## Add Word Check to your home screen
+
+Open [Word Check](https://drmaciver.github.io/word-checker/) on the phone and tap **Install**. On a computer, the same button shows a QR code and a link to copy.
+
+- **iPhone and iPad** • In Safari tap **Share** (sometimes under **•••**), then **Add to Home Screen**. Enable **Open as Web App** if shown and tap **Add**. If the action is missing, use **Edit Actions** in the share sheet. [Apple’s guide](https://support.apple.com/guide/iphone/iph42ab2f3a7/ios) shows the steps.
+- **Android** • In Chrome, accept the install prompt if offered. You can also use **⋮ → Add to Home screen → Install**. Some browsers call this **Install app** or offer **Create shortcut**. A shortcut can open in a browser tab. [Browser installation options](https://web.dev/learn/pwa/installation) vary by device.
+
+Open Word Check from the new icon once while connected. A home-screen app may have separate storage from the browser. For a trip, tap **Ready offline** beneath the checker and select **Save all lists and meanings** in that app.
+
 ## Choosing a list
 
 | Setting | Edition | Words | Authority |
@@ -29,7 +38,7 @@ The [2024 supplement](https://wespa.org/docs/CSW24CompleteNewWords.pdf) accounts
 
 ## Privacy and offline use
 
-No accounts, analytics, advertising or server-side queries. Checked words stay in this tab. The browser saves the selected edition and downloaded files. Opening a source link may send the word to the linked website. For a trip, open **Ready offline** and choose **Save all lists and meanings**. Offline data is specific to the browser or home-screen app and may be evicted if storage runs low.
+No accounts, analytics, advertising or server-side queries. Checked words stay in this tab. The browser saves the selected edition and downloaded files. Opening a source link may send the word to the linked website. Offline data is specific to the browser or home-screen app and may be evicted if storage runs low.
 
 ## Glossary and attribution
 
@@ -50,5 +59,6 @@ The byte count and SHA-256 for `data/notes.json` are pinned in `notesMeta` in `l
 - Run `node tests/data.mjs` with Node 22 or later for exhaustive lookup, integrity, cross-list and glossary checks. An optional directory argument supplies local copies of the four pinned files.
 - Run `node tests/history.mjs` to verify the six-file history comparison against each source file. An optional directory may contain `sowpods.txt`, `csw12.txt`, `csw15.txt`, `csw19.txt`, `csw22.txt` and `csw24.txt`.
 - Install Python Playwright and Chromium, then run `python3 tests/browser.py` to exercise the app under the project subpath. Add `--fixtures DIRECTORY` to test offline recovery and deliberate corruption using local copies. Add `--url https://drmaciver.github.io/word-checker/ --quick` to check the deployed site.
+- `python3 tests/install.py` checks Chromium’s manifest and installability diagnostics, the project URL and platform guides. It exercises simulated native prompt events without installing an app. It takes the same `--fixtures` and `--url` options. The optional `tests/install_assets.py` regenerates the launcher icons and verifies the QR code for the published URL.
 - Run `python3 tests/upgrade.py` with the same browser setup and a full clone to check that a phone can reopen the app offline across a release, even after a failed update. This also accepts `--fixtures DIRECTORY`.
 - `data/notes.json` holds references, change metadata, short meanings and offsets. `data/glossary.pack` contains independent gzip-compressed JSON blocks indexed by first letter. The client fetches the whole pack and decodes one block at a time. Each entry records part of speech, meaning, references, optional labels, base, relationship and form evidence, omitting empty trailing fields. Wiktionary pointers include article, extract line and sense ID. WordNet pointers identify part of speech and offset. Other references use the source key and optional page or line number in the notes file.

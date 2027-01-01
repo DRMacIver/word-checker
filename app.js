@@ -489,6 +489,131 @@
     dialog.scrollTop = 0;
     $('close').focus({preventScroll:true});
   }
+  function setupInstall() {
+    if (globalThis.EMBEDDED) return;
+    const trigger = $('install');
+    const standalone = matchMedia('(display-mode: standalone), (display-mode: minimal-ui), (display-mode: fullscreen)');
+    const apple = /iPhone|iPod|iPad/.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const android = /Android/.test(navigator.userAgent);
+    const mobile = apple || android || navigator.userAgentData?.mobile === true;
+    const publicURL = 'https://drmaciver.github.io/word-checker/';
+    const here = new URL('./',location.href).href;
+    const local = ['localhost','127.0.0.1'].includes(location.hostname);
+    const shareURL = local ? publicURL : here;
+    let installEvent, installed = false;
+    const strong = text=>el('strong',text);
+    function update() {
+      trigger.hidden = installed || standalone.matches || navigator.standalone === true;
+      if (sheet !== 'install' || !dialog.open) return;
+      if (trigger.hidden) { dialog.close(); return; }
+      const native = $('native-install');
+      if (native) native.hidden = !installEvent;
+    }
+    function instructions(parent,title,open,steps) {
+      const panel = el('details');
+      const summary = el('summary',title);
+      summary.append(icon('down'));
+      panel.open = open;
+      const ol = el('ol');
+      for (const parts of steps) {
+        const row = el('li');
+        const content = el('div');
+        content.append(...parts);
+        row.append(content);
+        ol.append(row);
+      }
+      panel.append(summary,ol);
+      parent.append(panel);
+    }
+    function copyButton(parent) {
+      const message = el('span','Copy link');
+      message.setAttribute('aria-live','polite');
+      const copy = button('',async()=>{
+        try {
+          await navigator.clipboard.writeText(shareURL);
+          message.textContent = 'Link copied';
+          copy.replaceChildren(icon('check'),message);
+        } catch {
+          // The clipboard may be unavailable in an in-app browser.
+          copy.hidden = true;
+          paragraph(parent,'Press and hold or select the link to copy it.').className = 'fine';
+          paragraph(parent,shareURL).className = 'link-text';
+        }
+      },'secondary copy-link');
+      copy.append(icon('copy'),message);
+      parent.append(copy);
+    }
+    function guide() {
+      show('Install Word Check','install');
+      const scan = !mobile && shareURL === publicURL;
+      const banner = el('div','',scan ? 'setup qr' : 'setup');
+      const pic = el('img');
+      pic.src = scan ? './assets/phone.png' : './assets/apple-touch-icon.png';
+      pic.width = pic.height = scan ? 164 : 56;
+      pic.alt = scan ? 'QR code for ' + shareURL : '';
+      const desc = el('div');
+      desc.append(strong(scan ? 'Open on your phone' : 'Word Check'),
+        el('span',scan ? 'Scan with your phone’s camera, then tap Install on the site.' : 'One tap from your home screen.'));
+      if (scan) copyButton(desc);
+      banner.append(pic,desc);
+      body.append(banner);
+      const native = button(mobile ? 'Install on this device' : 'Install on this computer',installNow,'primary native-install');
+      native.id = 'native-install';
+      native.prepend(icon('save'));
+      body.append(native);
+      const steps = el('div','','install-steps');
+      const appleGuide = ()=>instructions(steps,'iPhone or iPad',apple,[
+        ['Open this page in ',strong('Safari'),'. Tap ',icon('share'),' ',strong('Share'),'. If it’s hidden, tap ',strong('•••'),' first.'],
+        ['Scroll down and tap ',icon('plus'),' ',strong('Add to Home Screen'),'.',
+          el('small','If it’s missing, scroll to Edit Actions and add it there.')],
+        ['If you see ',strong('Open as Web App'),', switch it on. Tap ',strong('Add'),'.']
+      ]);
+      const androidGuide = ()=>instructions(steps,'Android',android || (mobile && !apple),[
+        ['Open this page in ',strong('Chrome'),'. Tap the ',icon('dots'),' ',strong('More'),' menu.'],
+        ['Tap ',strong('Add to Home screen'),' or ',strong('Install app'),'.'],
+        ['Choose ',strong('Install'),' if asked, then confirm. If you only see ',strong('Create shortcut'),', use that for a home-screen link.']
+      ]);
+      if (android) { androidGuide(); appleGuide(); }
+      else { appleGuide(); androidGuide(); }
+      body.append(steps);
+      if (!scan) copyButton(body);
+      paragraph(body,'For offline play, open Word Check from its new icon while connected. Tap the download status below the checker to save all four lists and meanings.').className = 'fine';
+      update();
+    }
+    async function installNow() {
+      // The browser only allows one use of each event, inside a user gesture.
+      const request = installEvent;
+      if (!request) { guide(); return; }
+      installEvent = null;
+      update();
+      try {
+        const choice = await request.prompt();
+        const result = choice || await request.userChoice;
+        if (result?.outcome === 'accepted' && sheet === 'install') dialog.close();
+      } catch {
+        if (!installed && !dialog.open) guide();
+      }
+    }
+    window.addEventListener('beforeinstallprompt',event=>{
+      if (typeof event.prompt !== 'function') return;
+      event.preventDefault();
+      installEvent = event;
+      update();
+    });
+    window.addEventListener('appinstalled',()=>{
+      installed = true;
+      installEvent = null;
+      update();
+    });
+    standalone.addEventListener?.('change',update);
+    window.addEventListener('pageshow',update);
+    trigger.addEventListener('click',()=>{
+      if (mobile && installEvent) installNow();
+      else guide();
+    });
+    update();
+  }
   function choices() {
     show('Choose a word list','choose');
     paragraph(body,'Agree on one list for the game. Changing it will recheck the word on screen.');
@@ -605,6 +730,7 @@
     syncStatus();
     save.disabled = false;
   }
+  setupInstall();
   $('lookup').addEventListener('submit',e=>{ e.preventDefault(); check(); });
   input.addEventListener('input',edit);
   let selectOnClick = false;

@@ -27,13 +27,12 @@ APP = ['app.js','index.html','lexicons.js','manifest.webmanifest','style.css','s
        'data/glossary.pack','data/notes.json']
 
 def previous_version(folder):
-    for name in APP:
+    shutil.copytree(CURRENT/'assets',folder/'assets')
+    for name in [*APP,'assets/apple-touch-icon.png']:
         target = folder / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(subprocess.check_output(
             ['git','show',PREVIOUS+':'+name],cwd=CURRENT))
-    # The same icons, fonts and notices are part of both releases.
-    shutil.copytree(CURRENT/'assets',folder/'assets')
 
 def open_checker(ctx,url):
     page = ctx.new_page()
