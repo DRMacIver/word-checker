@@ -80,13 +80,26 @@ details[open]>summary svg:last-child{transform:rotate(180deg)}
 .detail{padding:0 0 1.1rem;overflow-wrap:anywhere}
 .detail small,.fine,.detail .links{color:var(--muted);font-size:.88rem;line-height:1.52}
 .detail .links{display:flex;flex-wrap:wrap;column-gap:.95rem;row-gap:.5rem;margin-top:.8rem}
-.detail .links a{display:inline-flex;align-items:center;gap:.22rem}
+.detail .links a{display:inline-flex;align-items:center;gap:.22rem;min-height:28px}
+.links+.fine{margin-top:.6rem}
+.reading+.reading{margin-top:1rem;border-top:1px solid var(--line);padding-top:1rem}
+.history{margin-top:.5rem}
+.history summary{font-size:.96rem;min-height:46px}
+.history table{border-collapse:collapse;margin:.4rem 0 .7rem;width:100%;font-size:.925rem}
+.history tr+tr{border-top:1px solid var(--line)}
+.history th{text-align:left;font-weight:500}
+.history th a{display:inline-block;padding-block:.54rem}
+.history td{text-align:right;padding-left:.4rem;font-variant-numeric:tabular-nums}
 .links svg{width:.95em}
 #more{margin-top:.45rem}
 #more .gloss{font:500 1.24rem/1.43 var(--serif);letter-spacing:-.016em}
 .grammar{font-size:.91rem;font-weight:650;color:var(--muted)}
 .tag{font-weight:700}
-.compare{display:flex;gap:10px;align-items:center;justify-content:space-between;font-weight:550;margin-bottom:.5rem;line-height:1.2;padding-bottom:.35rem}
+.compare{display:flex;gap:8px;align-items:center;justify-content:space-between;font-weight:550;width:100%;margin-bottom:.4rem;line-height:1.2;text-align:left;padding:.4rem .15rem}
+.compare:disabled{cursor:default;opacity:1}
+.compare:enabled span:first-child{color:var(--link);text-decoration:underline;text-underline-offset:.17em}
+.compare:enabled small{display:inline-block}
+.compare[aria-pressed=true]{font-weight:700}
 .compare span:first-child{display:flex;flex-direction:column;gap:4px}
 .mark{display:flex;align-items:center;gap:.3rem;border-radius:10px;padding:.48rem .6rem;font-size:.93rem;flex-shrink:0}
 .mark svg{stroke-width:2.6;width:1rem}
@@ -122,7 +135,7 @@ html:has(dialog[open]){overflow:hidden}
 #dialog-body .secondary{background:var(--tint)}
 .progress{margin-top:1rem;font-size:.95rem;font-weight:600}
 @media(hover:hover){
-  .subtle:hover,.x:hover,summary:hover,.secondary:hover,#dialog-body button.choice:hover{background:var(--tint);color:var(--green)}
+  .subtle:hover,.x:hover,summary:hover,.secondary:hover,#dialog-body button.choice:hover,.compare:enabled:hover{background:var(--tint);color:var(--green)}
   .primary:hover{box-shadow:inset 0 -3px rgba(128,75,1,.18),0 3px 10px var(--shade);filter:saturate(1.15)}
   .chip:hover{border-color:var(--green)}
   .selector:hover #list-name{text-decoration:underline;text-underline-offset:.25em}

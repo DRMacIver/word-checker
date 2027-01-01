@@ -7,7 +7,7 @@ import '../lexicons.js';
 
 const {lists,clean,locate,parse,verify} = globalThis.WordLists;
 const file = name=>readFile(new URL('../data/' + name,import.meta.url));
-const notes = JSON.parse(await file('notes.json'));
+const notes = JSON.parse(await verify(await file('notes.json'),WordLists.notesMeta));
 const folder = process.argv[2];
 
 assert.deepEqual(clean('  qI '),{word:'QI'});
@@ -37,6 +37,17 @@ for (const w of sets.NSWL2023) assert.ok(locate(sets.NWL2023,w));
 assert.equal(sets.NWL2023.length - sets.NSWL2023.length,854);
 assert.equal(locate(sets.CSW24,'ZZZS'),280887);
 assert.equal(locate(sets.NWL2023,'ZZZS'),0);
+// A dictionary once treated JAMBO as a noun. Never generate the extra S.
+assert.equal(locate(sets.CSW24,'JAMBO'),125625);
+assert.equal(locate(sets.CSW24,'JAMBOS'),0);
+for (const w of ['INDIA','JULIET','NOVEMBER']) {
+  assert.ok(locate(sets.CSW24,w));
+  assert.equal(locate(sets.NWL2023,w),0);
+}
+// An apparently misspelled word still needs exact, list-specific checks.
+assert.equal(locate(sets.NWL2023,'LABOURATORY'),92437);
+assert.equal(locate(sets.WOW24,'LABOURATORY'),0);
+assert.equal(locate(sets.CSW24,'LABOURATORY'),0);
 assert.equal(Object.keys(notes.added).length,1816);
 assert.equal(notes.deleted.length,6);
 assert.equal(Object.keys(notes.pos).length,54);
@@ -70,6 +81,16 @@ function inspect(entries) {
   }
 }
 inspect(notes.quick);
+for (const w of current) if (w.length <= 4) assert.ok(notes.quick[w],w);
+assert.equal(notes.extra.AT.length,2);
+assert.ok(notes.extra.PI[0][1].includes('3.14159'));
+for (const [word,readings] of Object.entries(notes.extra)) {
+  assert.ok(notes.quick[word]);
+  for (const [pos,gloss,pointer] of readings) {
+    assert.ok(pos && gloss && pointer,word);
+    for (const ref of pointer.split('|')) assert.ok(notes.urls[ref.split(':')[0]],ref);
+  }
+}
 const buf = await verify(await file('glossary.pack'),notes.glossary);
 let pos=0;
 for (const [initial,[start,size]] of Object.entries(notes.glossary.blocks)) {
@@ -81,5 +102,7 @@ for (const [initial,[start,size]] of Object.entries(notes.glossary.blocks)) {
 }
 assert.equal(pos,buf.byteLength);
 assert.equal(definitions,notes.glossary.count);
+assert.equal(found,current.size);
+assert.equal(definitions,current.size);
 console.log('Checked every definition and citation key.',definitions,'definitions across all editions,',found,'of',current.size,'current words.');
 console.log('PASS');

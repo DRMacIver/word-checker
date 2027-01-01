@@ -161,10 +161,10 @@
     input.focus();
   }
   function change(id) {
-    if (list.id === id) { dialog.close(); return; }
+    if (list.id === id) { if (dialog.open) dialog.close(); return; }
     list = lists[id];
     try { localStorage.setItem(storageKey,id); } catch {}
-    dialog.close();
+    if (dialog.open) dialog.close();
     const again = !!checked;
     edit();
     prepare();
@@ -174,7 +174,12 @@
   function reason(word, current, line, info) {
     if (current.id === 'CSW24' && info) {
       if (line && info.returns.includes(word)) return ' was reinstated in Collins 2024 after its removal in 2021.';
-      if (line && info.added[word]) return ' was added to Collins in the 2024 edition.';
+      if (line && info.added[word]) {
+        const older = info.changes && library.history(loaded.get('CSW24'),word,info.changes)[0][1];
+        return older
+          ? ' is back in Collins 2024. It also appeared in the old SOWPODS list.'
+          : ' was added to Collins in the 2024 edition.';
+      }
       if (!line && info.deleted.includes(word)) return ' was removed from Collins in the 2024 edition.';
       if (!line && info.deleted21[word]) return ' left the Collins list in 2021 and is still absent in 2024.';
     }
@@ -233,7 +238,7 @@
     syncStatus();
     const line = locate(words,word);
     renderVerdict(word,current,line);
-    if (line) disclosure('Meaning','book',host=>meaning(host,word));
+    if (line) disclosure(current.id==='NSWL2023' ? 'Meaning (unfiltered)' : 'Meaning','book',host=>meaning(host,word));
     disclosure('Why this result?','note',host=>evidence(host,word,current,line));
     disclosure('Compare lists','copy',host=>compare(host,word,current));
     recent = [word,...recent.filter(w=>w!==word)].slice(0,6);
@@ -247,6 +252,36 @@
     if ($('pick').getBoundingClientRect().top < 0) $('pick').scrollIntoView({block:'start'});
   }
 
+  function earlierLists(host,word,info) {
+    if (!info.changes) return;
+    const rows = library.history(loaded.get('CSW24'),word,info.changes);
+    const names = {NOR:'SOWPODS · Norvig',C12:'Collins 2012',C15:'Collins 2015',
+      C19:'Collins 2019',C21:'Collins 2021',C24:'Collins 2024'};
+    const panel = el('details','','history');
+    const title = el('summary');
+    title.append('Earlier word lists',icon('down'));
+    panel.append(title);
+    paragraph(panel,'The same spelling in six full lists. Each link opens the file used for that check.').className='fine';
+    const table = el('table');
+    table.setAttribute('aria-label',word + ' in international lists');
+    for (const [id,line] of rows) {
+      const tr = el('tr'), th = el('th');
+      th.scope = 'row';
+      th.append(link(names[id],info.urls[id]));
+      tr.append(th,el('td',line ? 'Line ' + number(line) : 'Absent'));
+      table.append(tr);
+    }
+    panel.append(table);
+    paragraph(panel,'“SOWPODS” has been used for several lists. This copy matches the ',link('April 2007 revision',info.urls.B19commit),'.').className='fine';
+    if (word==='PHOCOMELIES') {
+      paragraph(panel,'A ',link('June 2007 revision',info.urls.B16commit),' dropped this spelling. The 2012 file includes it again.').className='fine';
+    } else if (word==='JAMBO' || word==='JAMBOS') {
+      paragraph(panel,'The ',link('2007 archive · lines 12,120 and 28,839',info.urls.D07),' lists JAMBO as a noun with the plural JAMBOS. The ',link('2021 archive · line 124,754',info.urls.D21),' treats JAMBO as a greeting. Only JAMBO appears in Collins 2024.').className='fine';
+    } else if (/^(MONDAY|TUESDAY|WEDNESDAY|THURSDAY|FRIDAY|SATURDAY|SUNDAY|JANUARY|FEBRUARY|MARCH|APRIL|MAY|JUNE|JULY|AUGUST|SEPTEMBER|NOVEMBER|DECEMBER)$/.test(word)) {
+      paragraph(panel,'One ',link('edited copy for a different game',info.urls.S57commit),' added calendar names. That edit has no effect on Collins.').className='fine';
+    }
+    host.append(panel);
+  }
   async function evidence(host,word,current,line) {
     const info = data || await notes();
     const items = [];
@@ -272,6 +307,14 @@
         if (info.added[word]) {
           const page = info.added[word];
           items.push(['New words · p. ' + page,pdf('NEW',page)]);
+          if (info.changes && !info.returns.includes(word)) {
+            const history = library.history(loaded.get('CSW24'),word,info.changes);
+            const oldLine = history[0][1];
+            if (oldLine && history.slice(1,-1).every(([,line])=>!line)) {
+              paragraph(host,'The 2024 supplement counts this as an addition since 2021. The spelling also appears in the Norvig SOWPODS file, then drops out of the 2012, 2015, 2019 and 2021 lists.');
+              items.push(['SOWPODS · line ' + number(oldLine),urls.NOR]);
+            }
+          }
         }
         if (info.pos[word]) {
           paragraph(host,'The spelling was already accepted. The 2024 update added another grammatical use.');
@@ -285,6 +328,7 @@
         items.push(['Collins word checker',urls.CHECK]);
         links(host,items);
         host.append(el('p','For the same list on the Collins website, turn off its “Family friendly” filter.','fine'));
+        earlierLists(host,word,info);
         return;
       }
       if (tag === 'NWL2023') {
@@ -292,8 +336,24 @@
         if (info.nwlRestored.includes(line) || info.nwlOld.includes(word)) items.push(['2020 report',pdf('R20',4)]);
         items.push(['2023 report',urls.R23]);
       }
-      if (tag === 'NSWL2023') {
-        paragraph(host,'NASPA omits some entries from its school list. It is a separate North American edition.');
+    }
+    if (tag === 'NSWL2023') {
+      paragraph(host,'NASPA’s school list leaves out 854 entries from its full North American list.');
+      if (!line) {
+        const comparison = paragraph(host,'Checking the full NASPA list…');
+        try {
+          const full = lists.NWL2023;
+          const otherLine = locate(await get(full),word);
+          if (otherLine) {
+            comparison.replaceChildren('The full list allows ',el('strong',word),'. It is one of the 854 omissions.');
+            items.push(['NWL2023 · line ' + number(otherLine),full.urls[0]]);
+          } else {
+            comparison.textContent='This word is also absent from the full list.';
+            items.push(['Full NASPA list',full.urls[0]]);
+          }
+        } catch {
+          comparison.textContent='The full NASPA list is unavailable for comparison.';
+        }
       }
     }
     links(host,items);
@@ -309,15 +369,17 @@
     const items = [], urls = info.urls;
     const ids = new Set([record[2],record[6]].filter(Boolean).join('|').split('|'));
     let wiki = false, wordnet = false;
-    const labels = {KIT:'WESPA', NEW:'New words', IR2:'Irish Scrabble', FLY:'Merriam-Webster', BEE:'Merriam-Webster',
-      DIRT:'Merriam-Webster', NEO:'Merriam-Webster', MASC:'Collins', BUB:'Wiktionary', PIRO:'Wiktionary'};
+    const labels = {KIT:'WESPA', NEW:'New words', IR2:'Irish Scrabble', R23:'NASPA report', FLY:'Merriam-Webster', BEE:'Merriam-Webster',
+      SKBR:'Merriam-Webster · skunkbrush', SKSH:'Merriam-Webster · Rhus trilobata',
+      DIRT:'Merriam-Webster', NEO:'Merriam-Webster', MASC:'Collins', FALCON:'Collins', BUB:'Wiktionary', PIRO:'Wiktionary'};
     for (const ref of ids) {
       if (ref.startsWith('WT:')) {
         const article = ref.match(/^WT:(.+?):\d+:/)?.[1];
         if (article) items.push(...wtLinks(article));
         wiki = true;
       } else if (ref.startsWith('WN:')) {
-        items.push(['WordNet 3.1 · ' + ref.slice(3).replace(':',' '),urls.WNLIC]);
+        items.push(['WordNet 3.1 · ' + ref.slice(3).replace(':',' ') + ' (download)',urls.WN]);
+        items.push(['WordNet licence',urls.WNLIC]);
         wordnet = true;
       } else {
         const [code,n] = ref.split(':');
@@ -328,14 +390,14 @@
         }
         if (!urls[code]) continue;
         const pdf = ['KIT','NEW','IR2'].includes(code);
-        const source = labels[code] || info.titles[code].split(' • ').pop() + ' archive';
+        const source = labels[code] || (n ? info.titles[code].split(' • ').pop() + ' archive' : info.titles[code].split(' • ')[0]);
         const title = source + (n ? (pdf ? ' · p. ' : ' · line ') + number(Number(n)) : '');
         items.push([title,urls[code] + (pdf && n ? '#page=' + n : '')]);
       }
     }
     if (wiki || !wordnet) items.push(['CC BY-SA 4.0',urls.CC]);
     if (wordnet) host.append(el('p','Includes material from WordNet 3.1 © 2011 Princeton University.','fine'));
-    links(host,items.filter((el,i,a)=>a.findIndex(v=>v[1]===el[1])===i));
+    links(host,items.filter(([text,url],i,a)=>a.findIndex(v=>v[0]===text && v[1]===url)===i));
   }
   function noGloss(host,word,failed) {
     host.replaceChildren();
@@ -355,37 +417,48 @@
     try { record = await library.sense(word,info); }
     catch { return noGloss(host,word,true); }
     if (!record) return noGloss(host,word,false);
-    const [pos,gloss,,tags,head,kind] = record;
     host.replaceChildren();
-    const grammar = [pos,tags].filter(Boolean).join(' · ');
-    paragraph(host,grammar).className = 'grammar';
-    if (head && kind) {
-      const cap = kind[0].toUpperCase() + kind.slice(1);
-      paragraph(host,cap + ' of ',el('strong',head),'.');
+    for (const reading of [record,...(info.extra?.[word] || [])]) {
+      const [pos,gloss,,tags,head,kind] = reading;
+      const section = el('div','','reading');
+      host.append(section);
+      paragraph(section,[pos,tags].filter(Boolean).join(' · ')).className = 'grammar';
+      if (head && kind) {
+        const cap = kind[0].toUpperCase() + kind.slice(1);
+        paragraph(section,cap + (kind==='agent noun' ? ' from ' : ' of '),el('strong',head),'.');
+      }
+      paragraph(section,gloss).className = 'gloss';
+      credit(section,reading,info);
     }
-    paragraph(host,gloss).className = 'gloss';
-    credit(host,record,info);
   }
   async function compare(host,word,current) {
     const rows = Object.values(lists).map(item=>{
-      const row = el('div','','compare');
+      const row = button('',()=>row.dataset.retry ? update({item,row,mark}) : change(item.id),'compare');
+      row.disabled = true;
+      row.setAttribute('aria-pressed',String(item === current));
       const name = el('span',item.label);
       name.append(el('small',item.id + (item===current?' · selected':'')));
       const mark = el('span','Checking…','mark');
       row.append(name,mark);
       host.append(row);
-      return {item,mark};
+      return {item,mark,row};
     });
-    async function update({item,mark}) {
+    async function update({item,mark,row}) {
+      row.disabled = true;
+      mark.textContent = 'Checking…';
       try {
         const valid = !!locate(await get(item),word);
+        delete row.dataset.retry;
         mark.className = 'mark ' + (valid?'valid':'invalid');
         mark.replaceChildren(icon(valid?'check':'close'),valid?'Valid':'Not valid');
+        row.disabled = item === current;
       } catch {
-        mark.replaceChildren(button('Retry',()=>update({item,mark})));
+        row.dataset.retry = 'true';
+        row.disabled = false;
+        mark.textContent = 'Retry';
       }
     }
-    paragraph(host,'Use the list you agreed on before play. Tap the list above the word to switch.').className='fine';
+    paragraph(host,'Tap a list here to switch and check this word again.').className='fine';
     await Promise.all(rows.map(update));
   }
 
@@ -445,14 +518,29 @@
     paragraph(body,link('NASPA 2023',urls.NAS23),' and the ',link('school edition',urls.SCH),' have different membership. See the ',link('NASPA change report',urls.R23),'. ',link('WGPO',urls.WGO),' publishes ',link('its own complete list',urls.WOW),'.');
     body.append(el('h3','How we checked the data'));
     paragraph(body,'These ',link('archived transcriptions','https://github.com/kamilmielnik/scrabble-dictionaries/tree/' + library.revision + '/english'),' match the 2–15 letter entries in the corresponding Woogles word graphs for ',link('Collins',urls.G24),', ',link('NASPA',urls.GN23),' and ',link('NASPA School',urls.GNS),'. WOW24 matches WGPO’s file line by line after case conversion.');
-    paragraph(body,'Multiple copies can share the same source. Checks use the named editions. Old SOWPODS files never override them.');
+    paragraph(body,'We compared 93 SOWPODS snapshots and subsets. The 86 full files contain five different word sets. For the ',link('Norvig copy',urls.NOR),' and later editions, open “Earlier word lists” under “Why this result?” in International English.');
+    paragraph(body,link('SOWPODS comparison and sources','https://github.com/DRMacIver/word-checker/blob/main/research/README.md'),'. Older files never override the selected edition.');
     body.append(el('h3','Meanings'));
-    paragraph(body,'One study meaning is selected when available. Some selections and links to base words are automatic and can be wrong. The list alone decides playability.');
+    paragraph(body,'Meanings are brief study notes. Some selections and links to base words are automatic and can be wrong. The list alone decides playability.');
     paragraph(body,'Definitions are selected, shortened or adapted from ',link('English Wiktionary contributors',urls.WLIC),' via ',link('Kaikki',urls.KAI),' and ',link('Wiktextract',urls.WXT),', or written using the references shown with each meaning. Wiktionary text, adaptations and original definitions are available under ',link('CC BY-SA 4.0',urls.CC),'.');
     paragraph(body,'Some entries use adapted glosses from WordNet 3.1 © 2011 Princeton University. ',link('WordNet licence',globalThis.EMBEDDED ? urls.WNLIC : './assets/WordNet-3.1.txt'),'. Other word lists and publications retain their own rights.');
     paragraph(body,'The site uses ',link('DM Sans',globalThis.EMBEDDED ? 'https://fonts.google.com/specimen/DM+Sans' : './assets/OFL-dm-sans.txt'),' and ',link('Fraunces',globalThis.EMBEDDED ? 'https://fonts.google.com/specimen/Fraunces' : './assets/OFL-fraunces.txt'),' under the SIL Open Font License. ',link('View source on GitHub','https://github.com/DRMacIver/word-checker'),'.').className='fine';
   }
-  function offline() {
+  async function confirmShell() {
+    if (globalThis.EMBEDDED || !('serviceWorker' in navigator)) return;
+    try {
+      const worker = (await navigator.serviceWorker.getRegistration('./'))?.active;
+      if (!worker) return;
+      shell = await new Promise(resolve=>{
+        const {port1,port2} = new MessageChannel();
+        const timer = setTimeout(()=>{port1.close(); resolve(false);},5000);
+        port1.onmessage = e=>{ clearTimeout(timer); port1.close(); resolve(e.data === true); };
+        worker.postMessage('check-shell',[port2]);
+      });
+    } catch { shell = false; }
+    syncStatus();
+  }
+  async function offline() {
     show('Offline play','offline');
     if (globalThis.EMBEDDED) {
       paragraph(body,'All four word lists and the glossary are included in this file. You can check words and read definitions without a connection. Links to outside sources need internet access.');
@@ -464,11 +552,11 @@
     function paint() {
       const summary = [];
       for (const current of Object.values(lists)) if (saved.has(current.id)) summary.push(current.id);
-      if (saved.has('glossary')) summary.push('full glossary');
-      status.textContent = summary.length ? 'Saved on this device · ' + summary.join(', ') : 'No saved lists detected in this tab yet.';
+      if (saved.has('notes')) summary.push(saved.has('glossary') ? 'full glossary' : 'short words and notes');
+      status.textContent = summary.length ? 'Saved on this device · ' + summary.join(', ') : 'No verified lists saved in this browser yet.';
       if (!shell) status.append(el('p','Offline setup has not finished. Check that your browser permits site storage.','fine'));
     }
-    paint();
+    status.textContent = 'Checking saved files…';
     body.append(status);
     const save = button('Save all lists and meanings',async()=>{
       save.disabled = true;
@@ -476,8 +564,8 @@
       try {
         const info = data || await notes();
         if (!info) throw new Error('Missing notes');
-        await Promise.all([...Object.values(lists).map(get),library.glossary(info.glossary)]);
-        if (!Object.values(lists).every(item=>saved.has(item.id)) || !saved.has('glossary')) throw new Error('Storage unavailable');
+        await Promise.all([library.saveAll(info),confirmShell()]);
+        if (!shell || !Object.values(lists).every(item=>saved.has(item.id)) || !saved.has('notes') || !saved.has('glossary')) throw new Error('Storage unavailable');
         save.textContent = 'All downloads saved';
       } catch {
         save.textContent = 'Some files unavailable · Retry';
@@ -486,12 +574,27 @@
       paint();
       syncStatus();
     });
+    save.disabled = true;
     body.append(save);
-    paragraph(body,'About 20 MB in total. You can also add this page to your home screen from the browser menu. Open it once from that icon while connected.').className='fine';
+    paragraph(body,'About 21 MB in total. You can also add this page to your home screen from the browser menu. Open it once from that icon while connected.').className='fine';
+    try {
+      await Promise.all([library.inspectSaved(data || await notes()),confirmShell()]);
+      paint();
+    } catch {
+      status.textContent = 'This browser isn’t allowing offline storage. You can still check words while connected.';
+    }
+    syncStatus();
+    save.disabled = false;
   }
   $('lookup').addEventListener('submit',e=>{ e.preventDefault(); check(); });
   input.addEventListener('input',edit);
+  let selectOnClick = false;
+  input.addEventListener('pointerdown',()=>{selectOnClick = !!checked && document.activeElement !== input;});
   input.addEventListener('focus',()=>{ if (checked) input.select(); });
+  input.addEventListener('click',()=>{
+    if (selectOnClick && checked) input.select();
+    selectOnClick = false;
+  });
   input.addEventListener('keydown',e=>{
     if (e.key === 'Escape') { e.preventDefault(); clear(); }
   });
@@ -535,7 +638,7 @@
   if (!globalThis.EMBEDDED && 'serviceWorker' in navigator) {
     navigator.serviceWorker.register('./sw.js',{updateViaCache:'none'})
       .then(()=>navigator.serviceWorker.ready)
-      .then(()=>{ shell=true; syncStatus(); }).catch(()=>{});
+      .then(confirmShell).catch(()=>{});
   }
   prepare();
   notes();

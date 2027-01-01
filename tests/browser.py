@@ -54,12 +54,18 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
                            has_touch=mobile,is_mobile=mobile,reduced_motion='reduce')
     errors=[]
     network=[]
+    delayed=[]
     mode=['refuse' if failures else 'success']
     def fixture(route):
         name=urlsplit(route.request.url).path.split('/')[-1]
         assert name in FILES,name
         if mode[0]=='refuse':
             return route.abort()
+        if mode[0]=='pause':
+            delayed.append(route)
+            return
+        if mode[0]=='interrupt' and 'githubusercontent' in route.request.url:
+            return route.abort('connectionreset')
         if mode[0]=='damage' and 'githubusercontent' in route.request.url:
             data=(settings.fixtures/name).read_bytes()
             data=b'x'+data[1:]
@@ -82,7 +88,9 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
             assert p.evaluate('document.querySelector("dialog").scrollWidth<=document.querySelector("dialog").clientWidth+1'),label
         assert not errors,errors
     def tap(label):
-        p.get_by_text(label,exact=True).first.click()
+        target=p.get_by_text(label,exact=True).first
+        if mobile:target.tap()
+        else:target.click()
     def query(text, valid=True, enter=True):
         field=p.locator('#query')
         field.fill(text)
@@ -118,6 +126,30 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
             p.locator('#verdict.valid').wait_for()
             assert any('cdn.jsdelivr.net' in u for u in network)
             print('PASS no negative when unavailable, checksum protection, fallback',flush=True)
+            mode[0]='pause'
+            pick(1)
+            with p.expect_response('**/nwl2023.txt'):
+                p.wait_for_function("document.querySelector('#verdict').textContent.includes('Checking NWL2023')")
+                p.locator('#query').fill('NOVEMBER')
+                p.locator('#query').press('Enter')
+                pick(0)
+                p.locator('#verdict.valid').wait_for()
+                check_word('NOVEMBER','NOVEMBER')
+                query('ZZZS')
+                assert len(delayed)==1
+                mode[0]='success'
+                fixture(delayed.pop())
+            p.wait_for_function("WordLists.loaded.has('NWL2023')")
+            check_word('ZZZS','ZZZS')
+            assert p.locator('#list-code').inner_text()=='CSW24'
+            assert p.locator('#chips button').first.inner_text()=='ZZZS'
+            assert not errors,errors
+            mode[0]='interrupt'
+            pick(2)
+            p.locator('#verdict.invalid').wait_for()
+            assert sum(u.endswith('/nswl2023.txt') for u in network)==2
+            check_word('ZZZS','ZZZS')
+            print('PASS delayed response ignored after fast edits and list change, interrupted download recovered',flush=True)
             return
         p.locator('#status.ready').wait_for()
         snap('start')
@@ -127,12 +159,27 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         assert 'line' in p.locator('#more').inner_text()
         gloss('vital energy')
         snap('qi')
+        if mobile:
+            p.locator('#query').tap()
+            assert p.locator('#query').evaluate('e=>e.selectionStart===0 && e.selectionEnd===2')
+            p.keyboard.type('za')
+            p.keyboard.press('Enter')
+            p.locator('#verdict.valid').wait_for()
+            check_word('ZA','ZA')
         query('yeet')
         check_word('yeet','added')
         snap('yes')
         tap('Why this result?')
         p.get_by_text('New words · p.',exact=False).first.wait_for()
+        tap('Earlier word lists')
+        assert p.locator('.history td').all_text_contents()[:5]==['Absent']*5
+        assert p.locator('.history td').last.text_content().startswith('Line ')
         snap('yeet')
+        query('AT')
+        tap('Meaning')
+        p.get_by_text('In or near a place.',exact=True).wait_for()
+        assert p.locator('.reading .gloss').count()==3
+        snap('multiple')
         query('JANUARY',False)
         snap('no')
         query('classlessnesses')
@@ -150,7 +197,7 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         tap('Compare lists')
         p.wait_for_function('()=>document.querySelectorAll(".compare .mark.invalid").length===3')
         snap('compare')
-        pick(1)
+        p.locator('button.compare').nth(1).click()
         p.locator('#verdict.invalid').wait_for()
         check_word('NOVEMBER','NASPA')
         assert p.locator('.chip').first.get_attribute('aria-label').startswith('NOVEMBER not valid')
@@ -160,16 +207,41 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         query('BUBBA')
         pick(2)
         p.locator('#verdict.invalid').wait_for()
+        tap('Why this result?')
+        p.get_by_text('It is one of the 854 omissions.',exact=False).wait_for()
+        assert 'NWL2023 · line' in p.locator('#more').inner_text()
+        snap('school')
+        query('ZZZS',False)
+        tap('Why this result?')
+        p.get_by_text('This word is also absent from the full list.').wait_for()
+        query('FAMILY')
+        p.get_by_text('Meaning (unfiltered)',exact=True).wait_for()
+        query('BUBBA',False)
         pick(3)
         p.locator('#verdict.valid').wait_for()
         pick(0)
         p.locator('#verdict.valid').wait_for()
         check_word('BUBBA','reinstated')
+        query('JAMBOS',False)
+        tap('Why this result?')
+        tap('Earlier word lists')
+        assert p.locator('.history td').all_text_contents()==['Line 120,038']+['Absent']*5
+        p.get_by_text('Only JAMBO appears',exact=False).wait_for()
+        snap('old')
+        query('BONSAIS')
+        check_word('BONSAIS','back in Collins 2024')
+        tap('Why this result?')
+        p.get_by_text('SOWPODS · line 25,253',exact=False).wait_for()
+        p.get_by_text('New words · p. 46',exact=False).wait_for()
+        snap('restored')
         query('alf',False)
         check_word('ALF','removed')
         query('DOGS')
         gloss('canine')
         snap('meaning')
+        query('QUOKKA')
+        gloss('wallaby')
+        snap('full-glossary')
         p.locator('#clear').click()
         assert p.locator('#answer').is_hidden()
         assert p.locator('#query').input_value()==''
@@ -200,6 +272,13 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
             p.locator('#status.ready').wait_for()
             assert p.locator('#list-code').text_content()=='NWL2023'
             assert p.locator('#recent').is_hidden()
+            p.locator('#status').click()
+            p.get_by_text('Saved on this device',exact=False).wait_for()
+            assert all(w in p.locator('.progress').inner_text() for w in ('CSW24','NWL2023','NSWL2023','WOW24','full glossary'))
+            snap('saved')
+            p.keyboard.press('Escape')
+            query('QUOKKA')
+            gloss('wallaby')
         query('hello')
         gloss('greeting')
         pick(0)
@@ -207,6 +286,42 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         tap('Compare lists')
         p.wait_for_function('()=>document.querySelectorAll(".compare .mark.invalid").length===3')
         snap('offline')
+        if settings.fixtures and not embedded and mobile:
+            # Damage a saved list without changing its size. Recovery from memory
+            # should work even if the connection has already disappeared.
+            damage="""async () => {
+              const cache = await caches.open(WordLists.cacheName);
+              const url = './_saved/' + WordLists.lists.CSW24.sha;
+              const data = new Uint8Array(await (await cache.match(url)).arrayBuffer());
+              data[10] ^= 1;
+              await cache.put(url,new Response(data));
+            }"""
+            saved_status="document.querySelector('.progress').textContent.includes('Saved on this device')"
+            p.evaluate(damage)
+            p.locator('#status').click()
+            p.wait_for_function(saved_status)
+            assert 'CSW24' not in p.locator('.progress').inner_text()
+            tap('Save all lists and meanings')
+            p.get_by_text('All downloads saved').wait_for()
+            assert 'CSW24' in p.locator('.progress').inner_text()
+            p.keyboard.press('Escape')
+            mode[0]='refuse'
+            p.reload()
+            p.locator('#status.ready').wait_for()
+            query('QI')
+            p.evaluate(damage)
+            p.reload()
+            p.locator('#status.failed').wait_for()
+            p.locator('#query').fill('QI')
+            p.locator('#query').press('Enter')
+            p.locator('#verdict.unknown').wait_for()
+            assert 'Not valid' not in p.locator('#verdict').inner_text()
+            mode[0]='success'
+            ctx.set_offline(False)
+            p.locator('#verdict.valid').wait_for()
+            check_word('QI','QI')
+            assert not errors,errors
+            print('PASS damaged cache detected, repaired offline, withheld verdict on cold reload, recovered online',flush=True)
         assert not [u for u in network if any(w in u.lower() for w in ('yeet','january','coadys','dogs','november'))]
         print('PASS interactions, all lists, citations, glossary, offline, no search traffic',width,flush=True)
     except Exception:
