@@ -1,6 +1,6 @@
 """Exercise an actual offline upgrade, including a bad glossary during rollout.
 
-Run with Python Playwright in a full clone containing release 2, for example
+Run with Python Playwright in a full clone containing the previous release, for example
 python3 tests/upgrade.py --fixtures ~/collections/english
 """
 import argparse
@@ -21,7 +21,7 @@ class ReleasePage(test.Page):
             del self.headers['If-Modified-Since']
         super().do_GET()
 
-PREVIOUS = '02a0c98a931874cf6763c3f97dad8f7c31a26494'
+PREVIOUS = 'b18dc84f71b1efdd07bb68a888bdaa94fdb9dd89'
 CURRENT = test.SITE
 APP = ['app.js','index.html','lexicons.js','manifest.webmanifest','style.css','sw.js',
        'data/glossary.pack','data/notes.json']
@@ -56,7 +56,8 @@ def upgrade(browser,url,old,fixtures,full):
         ctx.route('https://cdn.jsdelivr.net/**',fixture)
     try:
         page = open_checker(ctx,url)
-        assert page.evaluate('!WordLists.blanksFor')
+        previous_hash = page.evaluate('WordLists.notesMeta.sha')
+        assert page.evaluate("caches.has('word-checker-shell-4')")
         if full:
             page.locator('#status').click()
             page.get_by_text('Save all lists and meanings',exact=True).click()
@@ -91,7 +92,7 @@ def upgrade(browser,url,old,fixtures,full):
             test.SITE = bad
             assert page.evaluate(update)=='redundant'
             assert set(before).issubset(page.evaluate(get_keys))
-            assert page.evaluate("caches.has('word-checker-shell-2')")
+            assert page.evaluate("caches.has('word-checker-shell-4')")
             print('PASS failed integrity check leaves the old worker and saved files intact',flush=True)
         test.SITE = CURRENT
         stage = page.evaluate(update)
@@ -110,10 +111,11 @@ def upgrade(browser,url,old,fixtures,full):
         probe.wait_for_function("""async url => {
           const reg = await navigator.serviceWorker.getRegistration(url);
           return !reg.waiting && reg.active?.state === 'activated' &&
-            !(await caches.has('word-checker-shell-2'));
+            !(await caches.has('word-checker-shell-4'));
         }""",arg=url)
         page = open_checker(ctx,url)
-        assert page.evaluate('!!WordLists.blanksFor')
+        assert page.evaluate('WordLists.notesMeta.sha') != previous_hash
+        assert page.locator('#install').is_visible()
         page.locator('#query').fill('PIZZAZZ')
         page.locator('#query').press('Enter')
         page.locator('#verdict.valid .tile-note').wait_for()
@@ -122,10 +124,16 @@ def upgrade(browser,url,old,fixtures,full):
         page.get_by_text('Meaning',exact=True).click()
         page.locator('.gloss').wait_for()
         assert ('wallaby' if full else 'vital energy') in page.locator('.gloss').first.inner_text()
+        if full:
+            page.locator('#query').fill('GIRAFFE')
+            page.locator('#query').press('Enter')
+            page.get_by_text('Meaning',exact=True).click()
+            page.locator('.gloss').first.wait_for()
+            assert 'neck' in page.locator('.gloss').first.inner_text()
         after = page.evaluate(get_keys)
         assert len(before) == len(after),after
         assert len(set(before)&set(after)) == (4 if full else 1)
-        assert not page.evaluate("caches.has('word-checker-shell-2')")
+        assert not page.evaluate("caches.has('word-checker-shell-4')")
         print('PASS offline upgrade,', 'all four lists and glossary' if full else 'one list and short meanings only',flush=True)
     finally:
         test.SITE = CURRENT

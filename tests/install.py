@@ -1,9 +1,10 @@
 """Check the public Pages URL or the project subpath on loopback.
 
-Only Chromium is used. Device profiles test the instructions and layout.
-The OS install prompt is emulated. No app is installed on the tester's device.
+Chromium is the default. Pass --webkit to check the Apple guides on WebKit.
+Device profiles test the layout. The OS install prompt is emulated. No app is installed on the tester's device.
 """
 import argparse
+from contextlib import ExitStack
 import json
 from pathlib import Path
 import shutil
@@ -11,9 +12,9 @@ from urllib.parse import urljoin, urlsplit
 from playwright.sync_api import sync_playwright
 import browser as test
 
-def test_install(browser,pw,url,args,kind):
+def test_install(browser,pw,url,args,kind,stop_server):
     desktop = kind=='desktop'
-    ios = kind in ('iphone','ipad')
+    ios = kind in ('iphone','ipad') or (args.webkit and kind=='launched')
     scoped = urljoin(url,'./')
     opts = {'viewport':{'width':1280,'height':900}}
     if not desktop:
@@ -32,6 +33,10 @@ def test_install(browser,pw,url,args,kind):
     ctx = (pw.chromium.launch_persistent_context('',executable_path=args.browser,
              headless=True,args=['--disable-dev-shm-usage'],**opts)
            if desktop else browser.new_context(**opts))
+    unexpected_downloads = []
+    def block_download(route):
+        unexpected_downloads.append(route.request.url)
+        route.abort()
     if args.fixtures:
         def fixture(route):
             name = urlsplit(route.request.url).path.rsplit('/',1)[-1]
@@ -141,18 +146,47 @@ def test_install(browser,pw,url,args,kind):
                     page.locator('#close').click()
             page.evaluate("window.dispatchEvent(new Event('appinstalled'))")
             assert trigger.is_hidden()
-        ctx.set_offline(True)
         assert page.locator('#verdict strong').inner_text()=='QI'
-        page.reload()
+        if args.webkit:
+            # Playwright's WebKit offline emulation can reject navigations
+            # before the service worker sees them. Shut down the test server
+            # instead, then open a new window with no dictionary network.
+            if kind=='iphone':
+                page.locator('#status').click()
+                page.get_by_text('Save all lists and meanings',exact=True).click()
+                page.get_by_text('All downloads saved',exact=True).wait_for(timeout=90000)
+            else:
+                page.wait_for_function("WordLists.saved.has('notes')")
+            page.close()
+            stop_server()
+            ctx.route('https://raw.githubusercontent.com/**',block_download)
+            ctx.route('https://cdn.jsdelivr.net/**',block_download)
+            page = ctx.new_page()
+            page.on('pageerror',lambda e:errors.append(str(e)))
+            response = page.goto(url)
+            assert response.from_service_worker
+            trigger = page.locator('#install')
+        else:
+            ctx.set_offline(True)
+            page.reload()
         page.locator('#status.ready').wait_for()
+        if args.webkit:
+            sample,expected = ('GIRAFFE','neck') if kind=='iphone' else ('QI','vital energy')
+            page.locator('#query').fill(sample)
+            page.locator('#query').press('Enter')
+            page.locator('#verdict.valid').wait_for()
+            page.get_by_text('Meaning',exact=True).click()
+            assert expected in page.locator('.gloss').first.inner_text()
+            assert not unexpected_downloads,unexpected_downloads
         if kind!='android':
             # The launcher can have separate storage. Here we check that in
             # the same browser even the install guide survives going offline.
             trigger.click()
             page.locator('dialog[open] .setup img').evaluate('img=>img.decode()')
-            snap('offline')
+            snap('reopened')
         assert not errors,errors
-        print('PASS',kind,'layout, guide, copy, offline assets and retained verdict',flush=True)
+        how = 'worker response' if args.webkit and args.url else 'offline'
+        print('PASS',kind,'layout, guide, copy, retained verdict, reopened with',how,flush=True)
     finally:
         ctx.close()
 
@@ -160,15 +194,27 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--fixtures',type=Path)
     parser.add_argument('--snapshots',type=Path)
-    parser.add_argument('--browser',default=shutil.which('chromium'))
+    parser.add_argument('--browser',help='Optional path to the browser executable')
     parser.add_argument('--url')
-    parser.add_argument('--kinds',nargs='+',default=['desktop','iphone','android','ipad','launched'])
+    parser.add_argument('--kinds',nargs='+')
+    parser.add_argument('--webkit',action='store_true')
     args = parser.parse_args()
-    with test.site(args) as url, sync_playwright() as pw:
-        browser = pw.chromium.launch(executable_path=args.browser,headless=True,args=['--disable-dev-shm-usage'])
+    apple = ['iphone','ipad','launched']
+    if args.webkit and args.kinds and set(args.kinds)-set(apple):
+        parser.error('WebKit profiles are iphone, ipad and launched')
+    if not args.kinds:
+        args.kinds = apple if args.webkit else ['desktop','iphone','android','ipad','launched']
+    with sync_playwright() as pw:
+        if args.webkit:
+            browser = pw.webkit.launch(executable_path=args.browser,headless=True)
+        else:
+            args.browser = args.browser or shutil.which('chromium')
+            browser = pw.chromium.launch(executable_path=args.browser,headless=True,args=['--disable-dev-shm-usage'])
         try:
             for kind in args.kinds:
-                test_install(browser,pw,url,args,kind)
+                with ExitStack() as site:
+                    url = site.enter_context(test.site(args))
+                    test_install(browser,pw,url,args,kind,site.close)
         finally:
             browser.close()
 

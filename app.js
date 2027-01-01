@@ -388,7 +388,7 @@
     const items = [], urls = info.urls;
     const ids = new Set([record[2],record[6]].filter(Boolean).join('|').split('|'));
     let wiki = false, wordnet = false;
-    const labels = {KIT:'WESPA', NEW:'New words', IR2:'Irish Scrabble', R23:'NASPA report', FLY:'Merriam-Webster', BEE:'Merriam-Webster',
+    const labels = {KIT:'WESPA', NEW:'New words', IR2:'Irish Scrabble', HAS:'Hasbro', R23:'NASPA report', FLY:'Merriam-Webster', BEE:'Merriam-Webster',
       SKBR:'Merriam-Webster · skunkbrush', SKSH:'Merriam-Webster · Rhus trilobata',
       DIRT:'Merriam-Webster', NEO:'Merriam-Webster', MASC:'Collins', FALCON:'Collins', BUB:'Wiktionary', PIRO:'Wiktionary'};
     for (const ref of ids) {
@@ -408,7 +408,7 @@
           continue;
         }
         if (!urls[code]) continue;
-        const pdf = ['KIT','NEW','IR2'].includes(code);
+        const pdf = ['KIT','NEW','IR2','HAS'].includes(code);
         const source = labels[code] || (n ? info.titles[code].split(' • ').pop() + ' archive' : info.titles[code].split(' • ')[0]);
         const title = source + (n ? (pdf ? ' · p. ' : ' · line ') + number(Number(n)) : '');
         items.push([title,urls[code] + (pdf && n ? '#page=' + n : '')]);

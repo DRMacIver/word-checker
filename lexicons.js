@@ -42,7 +42,7 @@
     list.urls = hosts.map(host => host + list.file);
   }
   const cacheName = 'word-checker-data-v1';
-  const notesMeta = {id:'notes', bytes:1308027, sha:'a73d97189a6941e1aebe12610c715e988784a173e0faed40ceba32083b14f827'};
+  const notesMeta = {id:'notes', bytes:1310825, sha:'1ac82187a23d7ec7fd3fa910909020f29113451f43e2dbfa7e82d18d79154d68'};
   notesMeta.urls = ['./data/notes.json?v=' + notesMeta.sha];
   const loaded = new Map();
   const saved = new Set();

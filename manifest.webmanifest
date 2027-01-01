@@ -7,7 +7,6 @@
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "lang": "en",
   "categories": ["reference", "education"],
   "prefer_related_applications": false,
   "theme_color": "#faf7ee",

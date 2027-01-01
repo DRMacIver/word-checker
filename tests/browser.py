@@ -109,8 +109,9 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         p.locator('.choice').nth(i).click()
     def gloss(text):
         tap('Meaning')
-        p.locator('.gloss').wait_for()
-        assert text in p.locator('.gloss').inner_text(),(text,p.locator('.gloss').inner_text())
+        first=p.locator('.gloss').first
+        first.wait_for()
+        assert text in first.inner_text(),(text,first.inner_text())
     try:
         p.goto(url,timeout=90000)
         embedded=p.evaluate('!!window.EMBEDDED')
@@ -191,6 +192,13 @@ def accept(browser,url,settings,width,height,theme='light',full=False,failures=F
         if not full:
             print('PASS layout and checks',width,flush=True)
             return
+        query('BLANK')
+        gloss('zero points')
+        assert 'empty space' in p.locator('.gloss').nth(1).inner_text()
+        assert p.get_by_text('Hasbro · p. 2',exact=True).first.is_visible()
+        snap('blank')
+        query('GIRAFFE')
+        gloss('neck')
         query('PIZZAZZ')
         tap('Why this result?')
         p.get_by_text('PIZZAZZ needs 4 Z tiles. A standard English set has 1.',exact=False).wait_for()

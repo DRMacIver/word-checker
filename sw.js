@@ -2,11 +2,15 @@
 // Bump on every shell or notes change. Existing pages keep their matching version.
 // Share the app's pins and verifier. No dictionary is downloaded by the worker.
 importScripts('./lexicons.js');
-const shell = 'word-checker-shell-4';
-const oldNotes = ['faa284b99a12cff5fe58ed1fef1b6442d07b4e8f5f1d09366eda603ccd6606f7'];
+const shell = 'word-checker-shell-5';
+const oldNotes = [
+  'faa284b99a12cff5fe58ed1fef1b6442d07b4e8f5f1d09366eda603ccd6606f7',
+  'a73d97189a6941e1aebe12610c715e988784a173e0faed40ceba32083b14f827'
+];
 const oldPacks = [
   '304cce4616b502ececb7f8180ba8389269d65c0b417a2d27957d5baae69f7165',
-  '4f149b9503edb2fa8920daa2260d89115eb2ff91fc04d8f71562a3f6a9be476f'
+  '4f149b9503edb2fa8920daa2260d89115eb2ff91fc04d8f71562a3f6a9be476f',
+  'bd8fac7ad4c6cd6c0fdfea2d2b73ad5de88111a97e9c8c3c92050a9e52dec848'
 ];
 const files = [
   './', './index.html', './style.css', './manifest.webmanifest', './app.js', './lexicons.js',

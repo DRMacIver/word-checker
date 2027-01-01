@@ -89,6 +89,9 @@ function inspect(entries) {
 }
 inspect(notes.quick);
 for (const w of current) if (w.length <= 4) assert.ok(notes.quick[w],w);
+assert.match(notes.quick.BLANK[1], /zero points/);
+assert.match(notes.quick.RACK[1], /tiles/);
+assert.match(notes.quick.HOOK[1], /letter/);
 assert.equal(notes.extra.AT.length,2);
 assert.ok(notes.extra.PI[0][1].includes('3.14159'));
 for (const [word,readings] of Object.entries(notes.extra)) {
